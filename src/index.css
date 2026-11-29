@@ -505,3 +505,16 @@ html.light .rf-dark {
   --color-rose-950: oklch(27.1% 0.105 12.094);
   --color-white: #fff;
 }
+
+/* Drop-down lists: one look everywhere. WebKitGTK (Linux) draws a native <select> as a GTK theme
+   button (grey box, its own arrow) and ignores the dark background; WebView2 uses its own arrow.
+   Unlayered on purpose, so the arrow space wins over the px-* utilities of each list. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  background-size: 0.8rem;
+  padding-right: 1.6rem;
+}

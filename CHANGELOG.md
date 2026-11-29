@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## Unreleased
+
+### Fixed
+- **Drop-down lists on Linux** (e.g. the RDP resolution list) look the same as on Windows – WebKitGTK drew them as grey GTK buttons with their own arrow.
+
 ## 1.20.0 – FIDO2 security keys without the agent (Windows WebAuthn, Linux USB with PIN), translated starter folders, review fixes
 
 ### Added

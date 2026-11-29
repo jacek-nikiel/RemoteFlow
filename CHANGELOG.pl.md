@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## Niewydane (trafi do kolejnej wersji)
+
+### Poprawione
+- **Listy rozwijane na Linuksie** (np. wybór rozdzielczości RDP) wyglądają tak samo jak na Windows – WebKitGTK rysował je jako szare przyciski GTK z własną strzałką.
+
 ## 1.20.0 – klucze FIDO2 bez agenta (Windows WebAuthn, Linux USB z PIN-em), przetłumaczone foldery startowe, poprawki z przeglądu
 
 ### Dodane
