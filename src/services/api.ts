@@ -968,6 +968,12 @@ export const api = {
     await navigator.clipboard.writeText(text);
   },
 
+  /** Answer to a FIDO2 security key PIN request (`pin` null = cancelled). */
+  async fidoPinAnswer(id: string, pin: string | null): Promise<void> {
+    if (!isTauri()) return;
+    await invoke('fido_pin_answer', { id, pin });
+  },
+
   /** PuTTY key (.ppk) converted to OpenSSH (same passphrase) and saved where the user chooses. */
   async ppkSaveAsOpenssh(content: string, passphrase: string): Promise<string | null> {
     return await invoke<string | null>('ppk_save_as_openssh', { content, passphrase: passphrase || null });

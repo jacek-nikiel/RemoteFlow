@@ -11,6 +11,7 @@ pub mod fileops;
 pub mod adhoc;
 pub mod jump;
 pub mod agent;
+pub mod fido;
 pub mod ppk;
 pub mod preview;
 pub mod localfs;

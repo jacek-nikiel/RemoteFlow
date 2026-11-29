@@ -32,7 +32,7 @@ The application uses **Tauri 2 and Rust** for the native backend, **React 19 and
 - Built-in terminal (xterm.js) with a full 16-colour palette – `mc`, `htop` and similar tools render correctly. Adjustable history buffer (Settings → SSH terminal, default 10,000 lines), scrollable also after the connection ends.
 - Authentication with password, private key (with optional passphrase prompt), OpenSSH certificate or SSH agent. Keys in the OpenSSH format (Ed25519, ECDSA, RSA – the default of current `ssh-keygen`), also passphrase-protected, work on Windows and Linux; PuTTY `.ppk` keys (formats 2 and 3, also encrypted) are converted in memory and can be saved as OpenSSH. The key and the certificate can be chosen as a file (read at every connection, so a renewed short-lived certificate is used automatically) or pasted. The method chosen in the connection is used without falling back to others; a connection without its own secret follows the method of its credential profile.
 - **Jump host (ProxyJump):** connect through another saved SSH connection (chains supported) – terminal, SFTP, tunnels and RDP connections.
-- FIDO2 / U2F security keys (YubiKey, `sk-ssh-ed25519`) through the OpenSSH agent.
+- FIDO2 / U2F security keys (YubiKey, `sk-ssh-ed25519`, `sk-ecdsa`): the key file directly (Windows Hello / WebAuthn, Linux USB with PIN) or through the OpenSSH agent.
 - Port forwarding: local, remote and dynamic (SOCKS5), with a tunnels list per tab (state, errors, open connections).
 - Copy/paste from the context menu and keyboard, middle-click paste of the terminal selection.
 - Drop files or folders on the terminal (or paste copied files with Ctrl+V) to upload them to the shell's current folder; progress is shown on the Files (SFTP) button.

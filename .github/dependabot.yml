@@ -1,0 +1,11 @@
+# Weekly pull requests that move the pinned GitHub Actions (commit SHAs in the workflows) to
+# their new releases – the SHA pins stay reviewable instead of following moving tags.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

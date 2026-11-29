@@ -9,9 +9,17 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
-## Unreleased
+## 1.20.0 – FIDO2 security keys without the agent (Windows WebAuthn, Linux USB with PIN), translated starter folders, review fixes
+
+### Added
+- **FIDO2 / U2F security keys without the agent:** a key file made with `ssh-keygen -t ed25519-sk` (or `ecdsa-sk`) works directly with *Private key* login – the security key signs. On Windows through the system WebAuthn API (the Windows Security window asks for the PIN and the touch, no administrator rights needed); on Linux over USB (CTAP2, older U2F-only keys too) – the terminal asks you to touch the key and RemoteFlow asks for the PIN when the key requires verification (`-O verify-required` or a key that always asks). With several keys plugged in, the one that holds the SSH key is used.
+
+### Changed
+- **Release workflow:** GitHub Actions pinned to commit SHAs; Dependabot proposes their updates.
+- **Connection window** split into one component per tab (no visible change).
 
 ### Fixed
+- **Starter folders in English** (issue #5): the three folders of a new vault (*Production (Linux/SSH)*, *Windows servers (RDP)*, *Tunnels & bastion*) are created and shown in the interface language – also in existing vaults, as long as they keep their original names.
 - **Jump host that asks for its password or key passphrase when connecting** – a clear message says to save it in the jump host's settings (before: a general login error).
 - **Jump host field**: opening the list again after a search highlights the current choice; an SSH error shown from the status message is not repeated after a language switch.
 - **Import from `~/.ssh/config`**: a file that includes itself through a wildcard (`Include *`) and host patterns with many `*` can no longer make the scan hang.

@@ -30,7 +30,7 @@ pub fn set_notice(notice: Option<Notice>) {
     NOTICE.with(|n| *n.borrow_mut() = notice);
 }
 
-fn notify(text: String) {
+pub(crate) fn notify(text: String) {
     NOTICE.with(|n| {
         if let Some(f) = n.borrow().as_ref() {
             f(text);

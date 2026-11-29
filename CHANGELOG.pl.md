@@ -9,9 +9,17 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
-## Niewydane (trafi do kolejnej wersji)
+## 1.20.0 – klucze FIDO2 bez agenta (Windows WebAuthn, Linux USB z PIN-em), przetłumaczone foldery startowe, poprawki z przeglądu
+
+### Dodane
+- **Klucze bezpieczeństwa FIDO2 / U2F bez agenta:** plik klucza utworzony przez `ssh-keygen -t ed25519-sk` (albo `ecdsa-sk`) działa bezpośrednio przy logowaniu *Klucz prywatny* – podpisuje klucz bezpieczeństwa. Na Windows przez systemowe WebAuthn (okno Zabezpieczeń Windows pyta o PIN i dotknięcie, bez uprawnień administratora); na Linuksie przez USB (CTAP2, także starsze klucze tylko U2F) – terminal prosi o dotknięcie klucza, a RemoteFlow pyta o PIN, gdy klucz wymaga weryfikacji (`-O verify-required` albo klucz, który zawsze pyta). Przy kilku podłączonych kluczach używany jest ten, który zawiera klucz SSH.
+
+### Zmienione
+- **Proces wydania:** akcje GitHub przypięte do konkretnych commitów (SHA); Dependabot proponuje ich aktualizacje.
+- **Okno połączenia** podzielone na komponenty – po jednym na zakładkę (bez widocznych zmian).
 
 ### Poprawione
+- **Foldery startowe po angielsku** (zgłoszenie #5): trzy foldery nowego sejfu (*Produkcja (Linux/SSH)*, *Serwery Windows (RDP)*, *Tunele & Bastion*) są tworzone i pokazywane w języku interfejsu – także w istniejących sejfach, dopóki mają oryginalne nazwy.
 - **Serwer pośredniczący, który pyta o hasło lub hasło klucza przy łączeniu** – czytelny komunikat mówi, by zapisać je w ustawieniach serwera pośredniczącego (wcześniej ogólny błąd logowania).
 - **Pole serwera pośredniczącego**: ponowne otwarcie listy po wyszukiwaniu podświetla aktualny wybór; błąd SSH pokazany z komunikatu stanu nie powtarza się po zmianie języka.
 - **Import z `~/.ssh/config`**: plik dołączający sam siebie przez wzorzec (`Include *`) i wzorce hostów z wieloma `*` nie mogą już zawiesić odczytu.

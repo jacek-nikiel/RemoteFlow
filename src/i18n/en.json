@@ -1111,5 +1111,14 @@
   "Pulpit zdalny przez tunel SSH: połączenie idzie przez wybrany zapisany serwer SSH (bastion), który używa swoich danych logowania.": "Remote desktop through an SSH tunnel: the connection goes through the chosen saved SSH server (bastion), which uses its own login details.",
   "Hasło połączenia „{title}” skopiowano do schowka – zniknie z niego za 30 s.": "Password of “{title}” copied to the clipboard – it will be removed from it in 30 s.",
   "Szukaj: nazwa, adres, użytkownik, folder…": "Search: name, address, user, folder…",
-  "Brak pasujących połączeń SSH": "No matching SSH connections"
+  "Brak pasujących połączeń SSH": "No matching SSH connections",
+  "PIN klucza bezpieczeństwa": "Security key PIN",
+  "Klucz SSH wymaga weryfikacji – wpisz PIN klucza bezpieczeństwa FIDO2 (np. YubiKey). Potem dotknij klucza.": "The SSH key requires verification – enter the PIN of the FIDO2 security key (e.g. YubiKey). Then touch the key.",
+  "Błędny PIN – została {n} próba.": "Wrong PIN – {n} attempt left.",
+  "Błędny PIN – zostały {n} próby.": "Wrong PIN – {n} attempts left.",
+  "Błędny PIN – zostało {n} prób.": "Wrong PIN – {n} attempts left.",
+  "OK": "OK",
+  "Produkcja (Linux/SSH)": "Production (Linux/SSH)",
+  "Serwery Windows (RDP)": "Windows servers (RDP)",
+  "Tunele & Bastion": "Tunnels & bastion"
 }

@@ -188,6 +188,11 @@ pub fn authenticate(
             drop(raw);
             Ok(rc == 0 && sess.authenticated())
         }
+        // FIDO2 security key (ssh-keygen -t ed25519-sk / ecdsa-sk): signed by the key itself
+        KeypairData::SkEd25519(_) | KeypairData::SkEcdsaSha2NistP256(_) => {
+            let blob = public_blob(&key, certificate)?;
+            crate::session::fido::authenticate(sess, username, &key, &blob)
+        }
         other => Err(tr!(
             "Typ klucza {} nie jest obsługiwany.",
             "The key type {} is not supported.",

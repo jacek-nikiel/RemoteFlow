@@ -286,25 +286,26 @@ pub(crate) fn vault_init_impl(master_password: &str, state: &AuthState) -> Resul
     };
     set_current_canary(&key, &mut metadata)?;
 
-    // Default starter folders for mRemoteNG-like experience
+    // Default starter folders for mRemoteNG-like experience, named in the interface language
+    // (the UI shows them in the current language until they are renamed – utils/defaultGroups.ts)
     let default_groups = vec![
         Group {
             id: "group-prod".to_string(),
-            name: "Produkcja (Linux/SSH)".to_string(),
+            name: tr!("Produkcja (Linux/SSH)", "Production (Linux/SSH)").to_string(),
             parent_id: None,
             icon: Some("server".to_string()),
             color: Some("#ef4444".to_string()),
         },
         Group {
             id: "group-rdp".to_string(),
-            name: "Serwery Windows (RDP)".to_string(),
+            name: tr!("Serwery Windows (RDP)", "Windows servers (RDP)").to_string(),
             parent_id: None,
             icon: Some("monitor".to_string()),
             color: Some("#3b82f6".to_string()),
         },
         Group {
             id: "group-tunnels".to_string(),
-            name: "Tunele & Bastion".to_string(),
+            name: tr!("Tunele & Bastion", "Tunnels & bastion").to_string(),
             parent_id: None,
             icon: Some("network".to_string()),
             color: Some("#10b981".to_string()),

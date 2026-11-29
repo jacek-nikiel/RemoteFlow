@@ -23,8 +23,10 @@ import { CommandPalette } from './components/palette/CommandPalette';
 import { QuickTarget } from './utils/quickConnect';
 import { RdpCertificateDialog } from './components/dialogs/RdpCertificateDialog';
 import { EmptyPasswordDialog } from './components/dialogs/EmptyPasswordDialog';
+import { FidoPinDialog } from './components/dialogs/FidoPinDialog';
 import { PasswordPromptCancelled } from './utils/passwordPrompt';
-import { tn, useT } from './i18n';
+import { tn, useLang, useT } from './i18n';
+import { localizeStarterGroups } from './utils/defaultGroups';
 import { effectiveSshAuthType } from './utils/sshAuth';
 
 /** The key goes to a session: the SSH terminal (xterm.js) or the embedded RDP picture. */
@@ -51,6 +53,10 @@ const t = useT();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   // Quick Connect (command palette): connections not saved in the vault, kept while their tabs are open
   const [adhocConnections, setAdhocConnections] = useState<Connection[]>([]);
+  // Starter folders shown in the interface language (until renamed)
+  const lang = useLang();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shownGroups = useMemo(() => localizeStarterGroups(groups), [groups, lang]);
   const allConnections = useMemo(() => [...connections, ...adhocConnections], [connections, adhocConnections]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [connDraft, setConnDraft] = useState<Partial<Connection> | null>(null);
@@ -946,7 +952,7 @@ const t = useT();
           })(),
       };
     }
-    const g = groups.find((x) => x.id === pendingDelete.id);
+    const g = shownGroups.find((x) => x.id === pendingDelete.id);
     return {
       title: t('Usunąć folder?'),
       message: g
@@ -1127,7 +1133,7 @@ const t = useT();
         {/* Left Pane (Założenie 5) - Collapsible for full screen */}
         {!isSidebarCollapsed && (
           <Sidebar
-            groups={groups}
+            groups={shownGroups}
             connections={connections}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -1171,7 +1177,7 @@ const t = useT();
           <TabBar
             sessions={sessions}
             connections={allConnections}
-            groups={groups}
+            groups={shownGroups}
             activeSessionId={activeSessionId}
             layout={layout}
             paneSlots={paneSlots}
@@ -1200,7 +1206,7 @@ const t = useT();
           {/* Active Workspace / Terminal / RDP Frame */}
           <div className="flex-1 overflow-hidden">
             <Workspace
-              groups={groups}
+              groups={shownGroups}
               sessions={sessions}
               activeSessionId={activeSessionId}
               connections={connections}
@@ -1282,7 +1288,7 @@ const t = useT();
         editingConnection={editingConn}
         draft={connDraft}
         connections={connections}
-        groups={groups}
+        groups={shownGroups}
         credentials={credentials}
         defaultGroupId={defaultGroupId}
         onCreateGroup={handleSaveGroup}
@@ -1297,7 +1303,7 @@ const t = useT();
         }}
         onSave={handleSaveGroup}
         editingGroup={editingGroup}
-        groups={groups}
+        groups={shownGroups}
         defaultParentId={defaultParentGroupId}
       />
 
@@ -1320,7 +1326,7 @@ const t = useT();
       {/* Import & Export Modal */}
       <ImportExportModal
         isOpen={isImportExportModalOpen}
-        groups={groups}
+        groups={shownGroups}
         connections={connections}
         onClose={() => setIsImportExportModalOpen(false)}
         onDataChanged={loadData}
@@ -1372,7 +1378,7 @@ const t = useT();
         setTimeout(() => window.dispatchEvent(new CustomEvent('remoteflow-focus-terminal')), 50);
       }}
       connections={connections}
-      groups={groups}
+      groups={shownGroups}
       sessions={sessions}
       onConnect={(conn, newTab) => {
         const open = !newTab && sessions.find((s) => s.connectionId === conn.id);
@@ -1382,6 +1388,7 @@ const t = useT();
       onQuickConnect={handleQuickConnect}
     />
     <RdpCertificateDialog sessions={sessions} unlocked={!!vaultStatus?.isUnlocked} />
+    <FidoPinDialog />
     <EmptyPasswordDialog unlocked={!!vaultStatus?.isUnlocked} onSaved={(saved) => {
       setConnections((prev) => prev.map((conn) => conn.id === saved.id ? saved : conn));
     }} />

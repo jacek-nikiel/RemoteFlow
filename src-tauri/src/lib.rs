@@ -49,6 +49,7 @@ pub fn run() {
             std::thread::spawn(session::ssh::sweep_stale_key_files);
             oslock::start_monitor(app.handle().clone());
             session::rdp_embed::init();
+            session::fido::pin::init(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -121,6 +122,7 @@ pub fn run() {
             pick_local_folder,
             save_file_as,
             session::ppk_save_as_openssh,
+            session::fido::pin::fido_pin_answer,
             pick_private_key_file,
             pick_ssh_certificate_file,
             read_local_paths_for_rdp_clipboard,
