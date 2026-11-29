@@ -34,14 +34,14 @@ pub fn session_launch_external_rdp(
 }
 
 fn rdp_config_from(
-    resolved: ResolvedConnection,
+    mut resolved: ResolvedConnection,
     title: String,
     embed: Option<rdp::EmbedTarget>,
     jump: Option<Box<crate::session::ssh::JumpHost>>,
 ) -> rdp::RdpConnectionConfig {
     rdp::RdpConnectionConfig {
         connection_id: resolved.conn.id.clone(),
-        certificate_fingerprint: resolved.rdp_fingerprint,
+        certificate_fingerprint: resolved.rdp_fingerprint.take(),
         title,
         host: resolved.conn.host.clone(),
         port: resolved.conn.port,
@@ -66,13 +66,13 @@ pub struct RdpCertificateInfo {
 
 #[tauri::command]
 pub async fn rdp_certificate_preview(connection_id: String, auth_state: tauri::State<'_, AuthState>, app: tauri::AppHandle) -> Result<RdpCertificateInfo, String> {
-    let resolved = resolve_connection(&auth_state, &connection_id)?;
+    let mut resolved = resolve_connection(&auth_state, &connection_id)?;
     let jump = jump_host_chain(&auth_state, &resolved.conn, &app, &mut Vec::new())?.map(|j| *j);
     if resolved.conn.protocol != "rdp" { return Err(tr!("To nie jest połączenie RDP", "Not an RDP connection").into()); }
-    let host = resolved.conn.host;
+    let host = resolved.conn.host.clone();
     let port = resolved.conn.port;
     let fingerprint = rdp_proxy::probe_certificate(&host, port, jump).await?;
-    Ok(RdpCertificateInfo { connection_id, host, port, fingerprint, previous_fingerprint: resolved.rdp_fingerprint })
+    Ok(RdpCertificateInfo { connection_id, host, port, fingerprint, previous_fingerprint: resolved.rdp_fingerprint.take() })
 }
 
 #[tauri::command]
@@ -115,8 +115,19 @@ pub(crate) fn rdp_config_for_connection(
 
 
 #[tauri::command]
-pub fn open_shared_folder(target_dir: Option<String>) -> Result<String, String> {
+pub fn open_shared_folder(target_dir: Option<String>, auth_state: tauri::State<'_, AuthState>) -> Result<String, String> {
+    localfs::require_unlocked(&auth_state)?;
     let resolved_dir = if let Some(dir) = target_dir.filter(|s| !s.trim().is_empty()) {
+        // Network (UNC) and device paths are not opened: the file manager would connect to that
+        // server and, on Windows, send the user's NTLM credentials there
+        let t = dir.trim();
+        if t.starts_with("\\\\") || t.starts_with("//") {
+            return Err(tr!(
+                "Ścieżki sieciowe (\\\\serwer\\udział) nie są otwierane – wybierz folder na tym komputerze albo dysk zmapowany pod literą.",
+                "Network paths (\\\\server\\share) are not opened – choose a folder on this computer or a share mapped to a drive letter.",
+            )
+            .to_string());
+        }
         std::path::PathBuf::from(dir)
     } else {
         dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
@@ -238,6 +249,7 @@ fn collect_rdp_clipboard_entries(
     shared_target_dir: &std::path::Path,
     out: &mut RdpClipboardRead,
     depth: u32,
+    access: &localfs::LocalAccess,
 ) -> Result<(), String> {
     if out.entries.len() >= MAX_CLIPBOARD_ENTRIES {
         out.truncated = true;
@@ -252,6 +264,10 @@ fn collect_rdp_clipboard_entries(
         Err(_) => return Ok(()),
     };
     if sym_meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    // RemoteFlow's own data inside a sent folder is left out (also refused when read)
+    if access.check(local).is_err() {
         return Ok(());
     }
 
@@ -297,6 +313,7 @@ fn collect_rdp_clipboard_entries(
                     &shared_dest,
                     out,
                     depth + 1,
+                    access,
                 )?;
             }
         }
@@ -370,7 +387,7 @@ pub async fn read_local_paths_for_rdp_clipboard(
             }
             let p = std::path::Path::new(&lp);
             if p.exists() {
-                collect_rdp_clipboard_entries(p, None, &shared_dir, &mut result, 0)?;
+                collect_rdp_clipboard_entries(p, None, &shared_dir, &mut result, 0, &access)?;
             }
         }
         Ok(result)

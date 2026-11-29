@@ -71,6 +71,8 @@ const UV_DISCOURAGED: u32 = 3;
 const HR_CANCELLED: HResult = 0x8009_0036_u32 as i32;
 /// NTE_NOT_FOUND
 const HR_NOT_FOUND: HResult = 0x8009_0011_u32 as i32;
+/// NTE_DEVICE_NOT_FOUND
+const HR_DEVICE_NOT_FOUND: HResult = 0x8009_0035_u32 as i32;
 
 type GetAssertionFn = unsafe extern "system" fn(Hwnd, *const u16, *const ClientData, *const GetAssertionOptions, *mut *mut WebAuthnAssertion) -> HResult;
 type FreeAssertionFn = unsafe extern "system" fn(*mut WebAuthnAssertion);
@@ -78,10 +80,18 @@ type ErrorNameFn = unsafe extern "system" fn(HResult) -> *const u16;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn LoadLibraryW(name: *const u16) -> *mut c_void;
+    fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
     fn GetForegroundWindow() -> Hwnd;
 }
+
+/// Only System32 is searched – never the program's folder (a portable copy may run from
+/// Downloads or a USB stick, where a planted webauthn.dll would otherwise be loaded).
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -93,11 +103,17 @@ struct Api {
     error_name: Option<ErrorNameFn>,
 }
 
-fn api() -> Option<Api> {
+/// Loaded once; the library stays loaded for the life of the program.
+fn api() -> Option<&'static Api> {
+    static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
+    API.get_or_init(load_api).as_ref()
+}
+
+fn load_api() -> Option<Api> {
     // SAFETY: plain Win32 calls; the function pointers are transmuted to their documented
     // signatures (webauthn.h) and the library is never unloaded.
     unsafe {
-        let lib = LoadLibraryW(wide("webauthn.dll").as_ptr());
+        let lib = LoadLibraryExW(wide("webauthn.dll").as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
         if lib.is_null() {
             return None;
         }
@@ -157,6 +173,7 @@ pub fn sign(req: &Request, message: &[u8]) -> Result<Assertion, FidoError> {
         return Err(match hr {
             HR_CANCELLED => FidoError::Cancelled,
             HR_NOT_FOUND => FidoError::NotThisKey,
+            HR_DEVICE_NOT_FOUND => FidoError::NoDevice,
             _ => {
                 let name = api
                     .error_name
@@ -175,13 +192,18 @@ pub fn sign(req: &Request, message: &[u8]) -> Result<Assertion, FidoError> {
             }
         });
     }
-    // SAFETY: `result` is a valid assertion until WebAuthNFreeAssertion
+    // SAFETY: `result` is a valid assertion until WebAuthNFreeAssertion; a null buffer is never
+    // turned into a slice
     let assertion = unsafe {
         let a = &*result;
-        let auth_data = std::slice::from_raw_parts(a.auth_data, a.auth_data_len as usize).to_vec();
-        let signature = std::slice::from_raw_parts(a.signature, a.signature_len as usize).to_vec();
+        let copy = |p: *const u8, len: u32| if p.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() };
+        let auth_data = copy(a.auth_data, a.auth_data_len);
+        let signature = copy(a.signature, a.signature_len);
         (api.free_assertion)(result);
         (auth_data, signature)
     };
+    if assertion.1.is_empty() {
+        return Err(FidoError::Device("WebAuthn: empty signature".into()));
+    }
     Assertion::from_auth_data(&req.application, &assertion.0, assertion.1)
 }

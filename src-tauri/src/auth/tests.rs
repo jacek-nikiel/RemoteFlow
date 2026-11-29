@@ -533,6 +533,19 @@ mod lifecycle_tests {
         assert!(root.groups.unwrap().is_empty());
         assert!(root.credentials.unwrap().is_empty());
         assert_eq!(plain(Some(vec!["child".into()]), true).connections.unwrap().len(), 3);
+        // A jump host in another folder comes along with its folder
+        update_vault(&key, |v| {
+            v.connections.iter_mut().find(|c| c.id == "grandchild-conn").unwrap().jump_host_id = Some("other-conn".into());
+            Ok(())
+        }).unwrap();
+        let with_jump = plain(Some(vec!["grandchild".into()]), false);
+        let ids: Vec<_> = with_jump.connections.as_ref().unwrap().iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["grandchild-conn", "other-conn"]);
+        assert!(with_jump.groups.unwrap().iter().any(|g| g.id == "other"));
+        update_vault(&key, |v| {
+            v.connections.iter_mut().find(|c| c.id == "grandchild-conn").unwrap().jump_host_id = None;
+            Ok(())
+        }).unwrap();
         assert!(vault_export_impl(None, Some(true), Some(vec![]), false, &state).is_err());
         assert!(vault_export_impl(None, Some(true), Some(vec!["missing".into()]), true, &state).is_err());
         assert!(vault_export_impl(None, None, Some(vec!["child".into()]), false, &state).is_err(), "plaintext still requires confirmation");

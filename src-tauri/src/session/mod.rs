@@ -187,7 +187,7 @@ pub fn session_rdp_password(
             .ok_or_else(|| tr!("Nie znaleziono sesji RDP", "RDP session not found").to_string())?;
         session.connection_id.clone()
     };
-    Ok(resolve_connection(&auth_state, &connection_id)?.password)
+    Ok(resolve_connection(&auth_state, &connection_id)?.password.take())
 }
 
 /// Credentials and connection data resolved from the (integrity-verified) vault.
@@ -198,6 +198,19 @@ struct ResolvedConnection {
     private_key: Option<String>,
     passphrase: Option<String>,
     rdp_fingerprint: Option<String>,
+}
+
+/// The secrets are wiped from memory with the resolved connection (copies made from it for a
+/// session config are wiped by that config's own Drop).
+impl Drop for ResolvedConnection {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        for secret in [&mut self.password, &mut self.private_key, &mut self.passphrase] {
+            if let Some(s) = secret {
+                s.zeroize();
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -214,9 +227,9 @@ pub struct ConnectionPasswordStatus {
 fn password_status(mut resolved: ResolvedConnection) -> ConnectionPasswordStatus {
     let password = resolved.password.take().map(zeroize::Zeroizing::new);
     ConnectionPasswordStatus {
-        connection_id: resolved.conn.id,
-        name: resolved.conn.name,
-        host: resolved.conn.host,
+        connection_id: std::mem::take(&mut resolved.conn.id),
+        name: std::mem::take(&mut resolved.conn.name),
+        host: std::mem::take(&mut resolved.conn.host),
         port: resolved.conn.port,
         requires_password: resolved.conn.protocol == "rdp" || resolved.conn.protocol == "ssh" && resolved.conn.ssh_auth_type == "password",
         has_password: password.as_deref().is_some_and(|p| !p.is_empty()),
@@ -651,7 +664,7 @@ pub fn resolve_connection_ssh_config(
     auth_state: &tauri::State<'_, AuthState>,
     app: &tauri::AppHandle,
 ) -> Result<SshConnectionConfig, String> {
-    let resolved = resolve_connection(auth_state, connection_id)?;
+    let mut resolved = resolve_connection(auth_state, connection_id)?;
     let host = resolved.conn.host.clone();
     let port = resolved.conn.port;
     Ok(SshConnectionConfig {
@@ -659,10 +672,10 @@ pub fn resolve_connection_ssh_config(
         certificate: resolved.conn.certificate_content.clone(),
         host: host.clone(),
         port,
-        username: resolved.username,
-        password: resolved.password,
-        private_key: resolved.private_key,
-        passphrase: resolved.passphrase,
+        username: std::mem::take(&mut resolved.username),
+        password: resolved.password.take(),
+        private_key: resolved.private_key.take(),
+        passphrase: resolved.passphrase.take(),
         host_key_verifier: make_host_verifier(app, "ssh", host, port),
         jump: jump_host_chain(auth_state, &resolved.conn, app, &mut Vec::new())?,
     })
@@ -713,8 +726,9 @@ pub(crate) fn jump_host_chain(
             resolved.conn.name
         ));
     }
+    // An encrypted key without a saved passphrase (asked when connecting – on the connection
+    // or its credential profile) cannot be used for a jump host
     if matches!(auth, "key" | "certificate")
-        && resolved.conn.prompt_key_passphrase == Some(true)
         && empty(&resolved.passphrase)
         && resolved.private_key.as_deref().is_some_and(crate::session::ssh_keyauth::key_needs_passphrase)
     {
@@ -849,7 +863,7 @@ mod key_file_pick_tests {
                 "certificateFilePath": file.to_string_lossy(), "portForwarding": [], "tags": [], "createdAt": "", "updatedAt": "" }],
             "credentials": []
         })).unwrap();
-        let cert = |v: &crate::vault::models::VaultData| super::resolve_connection_data(v, &key, "c").map(|r| r.conn.certificate_content);
+        let cert = |v: &crate::vault::models::VaultData| super::resolve_connection_data(v, &key, "c").map(|r| r.conn.certificate_content.clone());
         assert_eq!(cert(&vault).unwrap().as_deref(), Some("ssh-ed25519-cert-v01@openssh.com AAAAfile1 user@host"));
         // A renewed certificate in the same file is used without editing the connection
         std::fs::write(&file, "ssh-ed25519-cert-v01@openssh.com AAAAfile2 user@host").unwrap();

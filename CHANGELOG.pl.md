@@ -9,12 +9,33 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
-## Niewydane (trafi do kolejnej wersji)
+## 1.21.0 – poprawki bezpieczeństwa, niezawodniejsze klucze FIDO2 (protokół PIN 2, kolejka logowań), szybkie połączenia zapisywane z hasłem, poprawki importu i eksportu
 
 ### Zmienione
+- **CI:** lekki workflow (tłumaczenia, budowanie TypeScript, testy Rust) uruchamia się przy każdym pushu do `main` i przy pull requestach – także od Dependabota.
 - **Proces wydania:** zaktualizowane akcje GitHub (checkout 7, setup-node 7, github-script 9, tauri-action 1). Plik aktualizacji `latest.json` zachowuje zwykłe linki do pobrania – tauri-action 1 wpisywałby linki do API GitHuba, objęte limitem 60 zapytań na godzinę na adres IP (problem przy wielu użytkownikach za jednym adresem biura).
 
 ### Poprawione
+- **Poprawki z przeglądu bezpieczeństwa:**
+  - Windows: `webauthn.dll` (klucze FIDO2) jest ładowany tylko z System32 – podłożony plik DLL obok wersji przenośnej (Pobrane, pendrive) nie może już zostać załadowany; biblioteka jest ładowana raz; puste wyniki są sprawdzane.
+  - Okno PIN-u klucza bezpieczeństwa zamyka się, a czekające połączenie jest anulowane przy blokadzie sejfu; nigdy nie pojawia się nad ekranem blokady. Skrót PIN-u jest czyszczony z pamięci.
+  - Lokalny port dla FreeRDP / mstsc przez serwer pośredniczący przyjmuje najwyżej 2 połączenia naraz i przestaje po 3 nieudanych logowaniach do serwera pośredniczącego z rzędu (bez otwartego przekaźnika dla innych programów, bez blokady konta na bastionie).
+  - Wysyłanie folderu (SFTP, pliki RDP) pomija dane RemoteFlow w jego wnętrzu (sejf, kopie zapasowe), a pobierany folder nie może już do nich zapisać.
+  - Każda blokada zapomina hasła z odczytanego importu; pełna blokada także szybkie połączenia; import zapomina swój odczyt. Rozwiązane dane logowania są czyszczone z pamięci.
+  - *Otwórz folder* odrzuca ścieżki sieciowe (UNC) i działa tylko przy odblokowanym sejfie.
+  - Proces wydania: domyślnie uprawnienia tylko do odczytu, zapis tylko dla zadań budujących wydanie.
+- **Klucze bezpieczeństwa (FIDO2) niezawodniej:**
+  - Limit czasu logowania zatrzymuje się, gdy RemoteFlow czeka na dotknięcie klucza lub PIN (i rośnie z każdym serwerem pośredniczącym) – wpisywanie PIN-u nie kończy już połączenia. Porzucone logowanie zamyka swoje okno PIN-u i nie loguje się później.
+  - Kilka kart logujących się jednym kluczem naraz czeka w kolejce (bez „channel busy”, bez nakładających się okien Zabezpieczeń Windows). Prośby o PIN też są kolejkowane, a okno podaje nazwę klucza.
+  - Okno SFTP i RDP przez serwer pośredniczący pokazują *Dotknij klucza bezpieczeństwa* jako komunikat (nie mają terminala).
+  - CTAP 2.1: protokół PIN 2 i tokeny PIN z uprawnieniami; gdy odcisk palca zawiedzie lub jest zablokowany, program pyta o PIN; przy kilku kluczach klucz, który nie umie odpowiedzieć po cichu, nie wygrywa już z tym, który zawiera klucz SSH.
+  - Odczyt USB: sygnał (np. zamknięcie okna FreeRDP) nie przerywa oczekiwania na dotknięcie; uszkodzone lub nieskończone komunikaty kończą się błędem. Windows: brak klucza jest zgłaszany jako brak klucza.
+- **Okno połączenia:** Esc je zamyka; oznaczone jako okno dialogowe dla czytników ekranu; profil poświadczeń z agentem SSH ma etykietę *Agent SSH*; przełączenie istniejącego połączenia na klucz prywatny otwiera wybór pliku.
+- **Skróty** Ctrl+L / Ctrl+B / Ctrl+R / F5 nie działają już w polach tekstowych, edytorze plików i oknach dialogowych (warianty z Ctrl+Shift działają wszędzie).
+- **Szybkie połączenie zapisane w sejfie** zachowuje hasło (gdy nie wpisano nowego), a jego otwarte karty należą teraz do zapisanego połączenia; pinezka folderów SFTP jest wyłączona dla szybkich połączeń.
+- **Eksport wybranych folderów** zabiera serwery pośredniczące eksportowanych połączeń (razem z ich folderami).
+- **Import z OpenSSH:** wieloskokowy ProxyJump przez nazwany Host zachowuje całą trasę (kopia tego hosta idzie przez poprzedni skok); `CertificateFile` jest importowany (logowanie certyfikatem); zaszyfrowane pliki kluczy pytają o hasło przy łączeniu. Serwer pośredniczący z zaszyfrowanym kluczem bez zapisanego hasła dostaje czytelny komunikat także wtedy, gdy klucz pochodzi z profilu poświadczeń.
+- **Testy** nie dotykają już prawdziwego folderu tymczasowych kluczy.
 - **Listy rozwijane na Linuksie** (np. wybór rozdzielczości RDP) wyglądają tak samo jak na Windows – WebKitGTK rysował je jako szare przyciski GTK z własną strzałką.
 
 ## 1.20.0 – klucze FIDO2 bez agenta (Windows WebAuthn, Linux USB z PIN-em), przetłumaczone foldery startowe, poprawki z przeglądu

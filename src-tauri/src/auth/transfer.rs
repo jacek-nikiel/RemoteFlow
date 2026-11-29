@@ -34,15 +34,35 @@ fn filter_export_scope(vault: &mut VaultData, group_ids: Option<&[String]>, incl
         }
         if included.len() == before { break; }
     }
+    let all = vault.connections.clone();
     vault.connections.retain(|connection| match connection.group_id.as_ref() {
         Some(id) if parents.contains_key(id) => included.contains(id),
         _ => include_ungrouped,
     });
+    // Jump hosts of exported connections come along (also from other folders, whose parent
+    // chain is kept below) – otherwise the imported connections would point at nothing
+    let mut kept: std::collections::BTreeSet<String> = vault.connections.iter().map(|c| c.id.clone()).collect();
+    let mut queue: Vec<String> = vault.connections.iter().filter_map(|c| c.jump_host_id.clone()).collect();
+    let mut extra_groups = Vec::new();
+    while let Some(id) = queue.pop() {
+        if kept.contains(&id) {
+            continue;
+        }
+        if let Some(jump) = all.iter().find(|c| c.id == id) {
+            kept.insert(id);
+            if let Some(g) = jump.group_id.clone().filter(|g| parents.contains_key(g)) {
+                extra_groups.push(g);
+            }
+            queue.extend(jump.jump_host_id.clone());
+            vault.connections.push(jump.clone());
+        }
+    }
     let credentials: std::collections::BTreeSet<_> = vault.connections.iter().filter_map(|c| c.credential_id.clone()).collect();
     vault.credentials.retain(|credential| credentials.contains(&credential.id));
     // Preserve the parent folder chain, but never add its other connections or sibling groups.
     let mut folders = included.clone();
-    for id in included {
+    folders.extend(extra_groups.iter().cloned());
+    for id in included.into_iter().chain(extra_groups) {
         let mut current = parents.get(&id).and_then(|parent| parent.clone());
         while let Some(parent) = current {
             if !parents.contains_key(&parent) || !folders.insert(parent.clone()) { break; }

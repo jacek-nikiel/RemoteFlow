@@ -76,6 +76,7 @@ export const GeneralTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
                       e.preventDefault();
                       handleCreateGroup();
                     } else if (e.key === 'Escape') {
+                      e.preventDefault();
                       e.stopPropagation();
                       setIsAddingGroup(false);
                     }

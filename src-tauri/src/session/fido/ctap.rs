@@ -26,8 +26,9 @@ pub trait HidDevice: Send {
 pub trait Ui {
     /// "Touch your security key" (shown once per wait).
     fn touch(&self);
-    /// Asks for the security key PIN (`retries`: attempts left, if the key said). None = cancelled.
-    fn pin(&self, retries: Option<u32>) -> Option<zeroize::Zeroizing<String>>;
+    /// Asks for the security key PIN (`retries`: attempts left, if the key said; `device`: the
+    /// key's name). None = cancelled.
+    fn pin(&self, retries: Option<u32>, device: &str) -> Option<zeroize::Zeroizing<String>>;
 }
 
 const CMD_MSG: u8 = 0x03;
@@ -51,12 +52,18 @@ const ERR_USER_ACTION_TIMEOUT: u8 = 0x2f;
 const ERR_OPERATION_DENIED: u8 = 0x27;
 const ERR_PIN_INVALID: u8 = 0x31;
 const ERR_PIN_BLOCKED: u8 = 0x32;
+#[cfg(test)]
 const ERR_PIN_AUTH_INVALID: u8 = 0x33;
 const ERR_PIN_AUTH_BLOCKED: u8 = 0x34;
 const ERR_PIN_NOT_SET: u8 = 0x35;
 const ERR_PUAT_REQUIRED: u8 = 0x36;
 const ERR_PIN_POLICY_VIOLATION: u8 = 0x37;
 const ERR_UV_BLOCKED: u8 = 0x3c;
+const ERR_UV_INVALID: u8 = 0x3f;
+const ERR_INVALID_OPTION: u8 = 0x2c;
+const ERR_UNSUPPORTED_OPTION: u8 = 0x2b;
+/// Longest CTAPHID message: one init packet and 128 continuation packets.
+const MAX_MESSAGE: usize = (REPORT - 7) + 128 * (REPORT - 5);
 
 /// How long the user has to touch the key.
 const TOUCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -73,7 +80,7 @@ fn io(e: std::io::Error) -> FidoError {
 }
 
 fn send(dev: &mut dyn HidDevice, cid: [u8; 4], cmd: u8, data: &[u8]) -> Result<(), FidoError> {
-    if data.len() > 7609 {
+    if data.len() > MAX_MESSAGE {
         return Err(FidoError::Device("message too long".into()));
     }
     let mut report = [0u8; REPORT];
@@ -112,6 +119,9 @@ fn receive(dev: &mut dyn HidDevice, cid: [u8; 4], deadline: Instant, ui: Option<
         }
         let cmd = r[4] & 0x7f;
         let len = u16::from_be_bytes([r[5], r[6]]) as usize;
+        if len > MAX_MESSAGE {
+            return Err(FidoError::Device("CTAPHID message too long".into()));
+        }
         if cmd == CMD_KEEPALIVE {
             // 2 = waiting for the user's touch
             if r[7] == 2 && !touch_shown {
@@ -126,9 +136,15 @@ fn receive(dev: &mut dyn HidDevice, cid: [u8; 4], deadline: Instant, ui: Option<
         let mut seq = 0u8;
         while data.len() < len {
             let left = deadline.saturating_duration_since(Instant::now());
-            let c = dev.read_report(left.max(Duration::from_millis(1))).map_err(io)?.ok_or(FidoError::Timeout)?;
+            if left.is_zero() {
+                return Err(FidoError::Timeout);
+            }
+            let Some(c) = dev.read_report(left.min(Duration::from_millis(500))).map_err(io)? else { continue };
             if c[..4] != cid {
                 continue;
+            }
+            if seq > 127 {
+                return Err(FidoError::Device("CTAPHID sequence".into()));
             }
             if c[4] != seq {
                 return Err(FidoError::Device("CTAPHID sequence".into()));
@@ -234,31 +250,47 @@ impl Ctap2Status {
 struct Info {
     client_pin: bool,
     builtin_uv: bool,
-    pin_protocol_1: bool,
+    /// PIN / UV protocols the key offers, preferred first (2 before 1)
+    protocols: Vec<u8>,
+    /// CTAP 2.1 PIN token with permissions (clientPIN subcommand 0x09)
+    token_with_permissions: bool,
 }
 
 fn get_info(ch: &mut Channel) -> Result<Info, FidoError> {
     let info = ch.cbor(CTAP2_GET_INFO, None, Duration::from_secs(3), None).map_err(Ctap2Status::into_error)?;
     let opt = |name: &str| info.get(4).and_then(|o| o.get(name)).and_then(Value::as_bool);
-    let protocols: Vec<i64> = info.get(6).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_int).collect()).unwrap_or_default();
+    let offered: Vec<i64> = info.get(6).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_int).collect()).unwrap_or_default();
+    let mut protocols = Vec::new();
+    if offered.contains(&2) {
+        protocols.push(2);
+    }
+    if offered.is_empty() || offered.contains(&1) {
+        protocols.push(1);
+    }
     Ok(Info {
         client_pin: opt("clientPin") == Some(true),
         builtin_uv: opt("uv") == Some(true),
-        pin_protocol_1: protocols.is_empty() || protocols.contains(&1),
+        protocols,
+        token_with_permissions: opt("pinUvAuthToken") == Some(true),
     })
 }
 
-fn aes256_cbc(key: &[u8], data: &[u8], encrypt: bool) -> Vec<u8> {
+fn aes256_cbc(key: &[u8], iv: &[u8; 16], data: &[u8], encrypt: bool) -> Vec<u8> {
     use cbc::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-    let iv = [0u8; 16];
     let mut buf = data.to_vec();
     if encrypt {
         let n = buf.len();
-        cbc::Encryptor::<aes::Aes256>::new_from_slices(key, &iv).unwrap().encrypt_padded_mut::<NoPadding>(&mut buf, n).unwrap();
+        cbc::Encryptor::<aes::Aes256>::new_from_slices(key, iv).unwrap().encrypt_padded_mut::<NoPadding>(&mut buf, n).unwrap();
     } else {
-        cbc::Decryptor::<aes::Aes256>::new_from_slices(key, &iv).unwrap().decrypt_padded_mut::<NoPadding>(&mut buf).unwrap();
+        cbc::Decryptor::<aes::Aes256>::new_from_slices(key, iv).unwrap().decrypt_padded_mut::<NoPadding>(&mut buf).unwrap();
     }
     buf
+}
+
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut mac = <hmac::Hmac<Sha256> as hmac::Mac>::new_from_slice(key).expect("HMAC key");
+    hmac::Mac::update(&mut mac, data);
+    hmac::Mac::finalize(mac).into_bytes().into()
 }
 
 fn cose_key(point: &p256::EncodedPoint) -> Value {
@@ -271,10 +303,66 @@ fn cose_key(point: &p256::EncodedPoint) -> Value {
     ])
 }
 
-/// PIN protocol 1: shared secret with the key, then the PIN token.
-fn pin_token(ch: &mut Channel, pin: &str) -> Result<zeroize::Zeroizing<Vec<u8>>, Ctap2Status> {
-    let agreement = ch
-        .cbor(CTAP2_CLIENT_PIN, Some(&Value::map(vec![(1i64, Value::Int(1)), (2i64, Value::Int(2))])), Duration::from_secs(5), None)?;
+/// Shared secret of a PIN / UV protocol (CTAP 2.1 §6.5.6 / §6.5.7).
+pub(crate) struct PinProtocol {
+    version: u8,
+    /// v1: SHA-256(Z); v2: the AES key of the HKDF pair (the HMAC key is not needed here – the
+    /// PIN token authenticates the requests)
+    aes_key: zeroize::Zeroizing<Vec<u8>>,
+}
+
+impl PinProtocol {
+    pub(crate) fn from_shared_point(version: u8, z: &[u8]) -> PinProtocol {
+        if version == 2 {
+            let hk = hkdf::Hkdf::<Sha256>::new(Some(&[0u8; 32]), z);
+            let mut aes_key = zeroize::Zeroizing::new(vec![0u8; 32]);
+            hk.expand(b"CTAP2 AES key", &mut aes_key).expect("HKDF");
+            PinProtocol { version, aes_key }
+        } else {
+            PinProtocol { version, aes_key: zeroize::Zeroizing::new(Sha256::digest(z).to_vec()) }
+        }
+    }
+
+    pub(crate) fn encrypt(&self, data: &[u8]) -> Vec<u8> {
+        if self.version == 2 {
+            let iv: [u8; 16] = rand::random();
+            let mut out = iv.to_vec();
+            out.extend_from_slice(&aes256_cbc(&self.aes_key, &iv, data, true));
+            out
+        } else {
+            aes256_cbc(&self.aes_key, &[0u8; 16], data, true)
+        }
+    }
+
+    pub(crate) fn decrypt(&self, data: &[u8]) -> Option<Vec<u8>> {
+        let (iv, body) = if self.version == 2 {
+            if data.len() < 16 {
+                return None;
+            }
+            (<[u8; 16]>::try_from(&data[..16]).ok()?, &data[16..])
+        } else {
+            ([0u8; 16], data)
+        };
+        (!body.is_empty() && body.len() % 16 == 0).then(|| aes256_cbc(&self.aes_key, &iv, body, false))
+    }
+
+    /// pinUvAuthParam: v1 the first 16 bytes of the HMAC, v2 all 32.
+    pub(crate) fn authenticate(version: u8, key: &[u8], data: &[u8]) -> Vec<u8> {
+        let tag = hmac_sha256(key, data);
+        if version == 2 { tag.to_vec() } else { tag[..16].to_vec() }
+    }
+}
+
+/// PIN token: key agreement, then the token for the PIN (with the getAssertion permission for
+/// this application on CTAP 2.1 keys).
+fn pin_token(ch: &mut Channel, info: &Info, req: &Request, pin: &str) -> Result<(u8, zeroize::Zeroizing<Vec<u8>>), Ctap2Status> {
+    let version = *info.protocols.first().ok_or(Ctap2Status::Transport(FidoError::Device("no PIN protocol".into())))?;
+    let agreement = ch.cbor(
+        CTAP2_CLIENT_PIN,
+        Some(&Value::map(vec![(1i64, Value::Int(version as i64)), (2i64, Value::Int(2))])),
+        Duration::from_secs(5),
+        None,
+    )?;
     let bad = || Ctap2Status::Transport(FidoError::Device("PIN key agreement".into()));
     let ka = agreement.get(1).ok_or_else(bad)?;
     let (x, y) = (ka.get(-2).and_then(Value::as_bytes).ok_or_else(bad)?, ka.get(-3).and_then(Value::as_bytes).ok_or_else(bad)?);
@@ -286,29 +374,27 @@ fn pin_token(ch: &mut Channel, pin: &str) -> Result<zeroize::Zeroizing<Vec<u8>>,
     let mine = p256::ecdh::EphemeralSecret::random(&mut rand::rngs::OsRng);
     let my_point = p256::EncodedPoint::from(mine.public_key());
     let z = mine.diffie_hellman(&peer);
-    let shared = zeroize::Zeroizing::new(Sha256::digest(z.raw_secret_bytes()).to_vec());
-    let pin_hash = Sha256::digest(pin.as_bytes());
-    let pin_hash_enc = aes256_cbc(&shared, &pin_hash[..16], true);
-    let reply = ch.cbor(
-        CTAP2_CLIENT_PIN,
-        Some(&Value::map(vec![
-            (1i64, Value::Int(1)),
-            (2i64, Value::Int(5)),
-            (3i64, cose_key(&my_point)),
-            (6i64, Value::Bytes(pin_hash_enc)),
-        ])),
-        Duration::from_secs(5),
-        None,
-    )?;
-    let enc = reply.get(2).and_then(Value::as_bytes).ok_or_else(bad)?;
-    if enc.is_empty() || enc.len() % 16 != 0 {
-        return Err(bad());
+    let shared = PinProtocol::from_shared_point(version, z.raw_secret_bytes());
+    // The PIN hash unlocks the PIN token by itself – wiped like the PIN
+    let pin_hash = zeroize::Zeroizing::new(<[u8; 32]>::from(Sha256::digest(pin.as_bytes())));
+    let mut params = vec![
+        (1i64, Value::Int(version as i64)),
+        (2i64, Value::Int(if info.token_with_permissions { 9 } else { 5 })),
+        (3i64, cose_key(&my_point)),
+        (6i64, Value::Bytes(shared.encrypt(&pin_hash[..16]))),
+    ];
+    if info.token_with_permissions {
+        params.push((9i64, Value::Int(0x02))); // getAssertion
+        params.push((10i64, Value::text(&req.application)));
     }
-    Ok(zeroize::Zeroizing::new(aes256_cbc(&shared, enc, false)))
+    let reply = ch.cbor(CTAP2_CLIENT_PIN, Some(&Value::map(params)), Duration::from_secs(5), None)?;
+    let enc = reply.get(2).and_then(Value::as_bytes).ok_or_else(bad)?;
+    let token = shared.decrypt(enc).ok_or_else(bad)?;
+    Ok((version, zeroize::Zeroizing::new(token)))
 }
 
-fn pin_retries(ch: &mut Channel) -> Option<u32> {
-    ch.cbor(CTAP2_CLIENT_PIN, Some(&Value::map(vec![(1i64, Value::Int(1)), (2i64, Value::Int(1))])), Duration::from_secs(3), None)
+fn pin_retries(ch: &mut Channel, version: u8) -> Option<u32> {
+    ch.cbor(CTAP2_CLIENT_PIN, Some(&Value::map(vec![(1i64, Value::Int(version as i64)), (2i64, Value::Int(1))])), Duration::from_secs(3), None)
         .ok()
         .and_then(|r| r.get(3).and_then(Value::as_int))
         .map(|n| n as u32)
@@ -317,7 +403,7 @@ fn pin_retries(ch: &mut Channel) -> Option<u32> {
 enum Uv<'t> {
     None,
     Builtin,
-    Token(&'t [u8]),
+    Token(u8, &'t [u8]),
 }
 
 fn ctap2_assert(ch: &mut Channel, req: &Request, cdh: &[u8; 32], up: bool, uv: Uv, ui: Option<&dyn Ui>) -> Result<Assertion, Ctap2Status> {
@@ -337,12 +423,9 @@ fn ctap2_assert(ch: &mut Channel, req: &Request, cdh: &[u8; 32], up: bool, uv: U
         ),
         (Key::Int(5), Value::map(options)),
     ];
-    if let Uv::Token(token) = uv {
-        let mut mac = <hmac::Hmac<Sha256> as hmac::Mac>::new_from_slice(token).map_err(|_| Ctap2Status::Code(ERR_PIN_AUTH_INVALID))?;
-        hmac::Mac::update(&mut mac, cdh);
-        let tag = hmac::Mac::finalize(mac).into_bytes();
-        params.push((Key::Int(6), Value::Bytes(tag[..16].to_vec())));
-        params.push((Key::Int(7), Value::Int(1)));
+    if let Uv::Token(version, token) = uv {
+        params.push((Key::Int(6), Value::Bytes(PinProtocol::authenticate(version, token, cdh))));
+        params.push((Key::Int(7), Value::Int(version as i64)));
     }
     let reply = ch.cbor(CTAP2_GET_ASSERTION, Some(&Value::map(params)), if up { TOUCH_TIMEOUT } else { Duration::from_secs(5) }, ui)?;
     let bad = |what: &str| Ctap2Status::Transport(FidoError::Device(format!("assertion: {what}")));
@@ -352,19 +435,28 @@ fn ctap2_assert(ch: &mut Channel, req: &Request, cdh: &[u8; 32], up: bool, uv: U
 }
 
 /// The whole CTAP2 flow on one device: user verification when the key (or the key file's
-/// flags) needs it, PIN asked through `ui` (wrong PIN asked again).
-fn ctap2_sign(ch: &mut Channel, req: &Request, cdh: &[u8; 32], ui: &dyn Ui) -> Result<Assertion, FidoError> {
+/// flags) needs it – the built-in biometrics first, the PIN when there are none, when they fail
+/// or when the key wants a PIN token; the PIN is asked through `ui` (a wrong PIN asked again).
+fn ctap2_sign(ch: &mut Channel, req: &Request, cdh: &[u8; 32], ui: &dyn Ui, device: &str) -> Result<Assertion, FidoError> {
     let info = get_info(ch)?;
     let mut need_uv = req.user_verification;
+    let mut try_builtin = true;
     loop {
-        let uv_mode_builtin = need_uv && info.builtin_uv;
-        if !need_uv || uv_mode_builtin {
-            let uv = if uv_mode_builtin { Uv::Builtin } else { Uv::None };
+        let builtin = need_uv && info.builtin_uv && try_builtin;
+        if !need_uv || builtin {
+            let uv = if builtin { Uv::Builtin } else { Uv::None };
             match ctap2_assert(ch, req, cdh, req.user_presence, uv, Some(ui)) {
                 Ok(a) => return Ok(a),
-                // The key requires verification (alwaysUv) – ask for the PIN
+                // The key requires verification (alwaysUv) – verify, then try again
                 Err(Ctap2Status::Code(ERR_PUAT_REQUIRED | ERR_PIN_POLICY_VIOLATION)) if !need_uv => {
                     need_uv = true;
+                    continue;
+                }
+                // Biometrics failed, are blocked or not accepted inline – the PIN instead
+                Err(Ctap2Status::Code(ERR_UV_INVALID | ERR_UV_BLOCKED | ERR_PUAT_REQUIRED | ERR_INVALID_OPTION | ERR_UNSUPPORTED_OPTION))
+                    if builtin && info.client_pin =>
+                {
+                    try_builtin = false;
                     continue;
                 }
                 Err(e) => return Err(e.into_error()),
@@ -373,19 +465,19 @@ fn ctap2_sign(ch: &mut Channel, req: &Request, cdh: &[u8; 32], ui: &dyn Ui) -> R
         if !info.client_pin {
             return Err(FidoError::PinNotSet);
         }
-        if !info.pin_protocol_1 {
-            return Err(FidoError::Device("PIN protocol 1 not supported".into()));
+        if info.protocols.is_empty() {
+            return Err(FidoError::Device("no supported PIN protocol".into()));
         }
         let mut retries = None;
         loop {
-            let pin = ui.pin(retries).ok_or(FidoError::Cancelled)?;
-            match pin_token(ch, &pin) {
-                Ok(token) => match ctap2_assert(ch, req, cdh, req.user_presence, Uv::Token(&token), Some(ui)) {
+            let pin = ui.pin(retries, device).ok_or(FidoError::Cancelled)?;
+            match pin_token(ch, &info, req, &pin) {
+                Ok((version, token)) => match ctap2_assert(ch, req, cdh, req.user_presence, Uv::Token(version, &token), Some(ui)) {
                     Ok(a) => return Ok(a),
                     Err(e) => return Err(e.into_error()),
                 },
                 Err(Ctap2Status::Code(ERR_PIN_INVALID)) => {
-                    retries = pin_retries(ch).or(Some(0));
+                    retries = pin_retries(ch, info.protocols[0]).or(Some(0));
                     if retries == Some(0) {
                         return Err(FidoError::PinBlocked);
                     }
@@ -439,23 +531,36 @@ fn u2f_sign(ch: &mut Channel, req: &Request, cdh: &[u8; 32], ui: &dyn Ui, check_
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Holds {
+    Yes,
+    No,
+    /// The key did not say (verification needed first, option refused …)
+    Unknown,
+}
+
 /// Does this device hold the key? (silent check, no touch)
-fn holds_key(dev: &mut dyn HidDevice, req: &Request, cdh: &[u8; 32]) -> bool {
-    let Ok(mut ch) = Channel::open(dev) else { return false };
+fn holds_key(dev: &mut dyn HidDevice, req: &Request, cdh: &[u8; 32]) -> Holds {
+    let Ok(mut ch) = Channel::open(dev) else { return Holds::No };
     if ch.has_cbor() {
         match ctap2_assert(&mut ch, req, cdh, false, Uv::None, None) {
-            Err(Ctap2Status::Code(ERR_NO_CREDENTIALS)) | Err(Ctap2Status::Transport(_)) => false,
-            _ => true, // signed, or needs verification first – either way the credential is there
+            Ok(_) => Holds::Yes,
+            Err(Ctap2Status::Code(ERR_NO_CREDENTIALS)) | Err(Ctap2Status::Transport(_)) => Holds::No,
+            // alwaysUv keys answer "verification required" before looking at the credential, older
+            // keys refuse up=false – neither says whether the credential is there
+            Err(Ctap2Status::Code(_)) => Holds::Unknown,
         }
+    } else if ch.has_msg() && u2f_sign(&mut ch, req, cdh, &NoUi, true).is_ok() {
+        Holds::Yes
     } else {
-        ch.has_msg() && u2f_sign(&mut ch, req, cdh, &NoUi, true).is_ok()
+        Holds::No
     }
 }
 
 struct NoUi;
 impl Ui for NoUi {
     fn touch(&self) {}
-    fn pin(&self, _: Option<u32>) -> Option<zeroize::Zeroizing<String>> {
+    fn pin(&self, _: Option<u32>, _: &str) -> Option<zeroize::Zeroizing<String>> {
         None
     }
 }
@@ -467,14 +572,24 @@ pub fn sign(devices: &mut [Box<dyn HidDevice>], req: &Request, message: &[u8], u
     }
     let cdh: [u8; 32] = Sha256::digest(message).into();
     let index = if devices.len() == 1 {
+        // One key: no check first. Keys made with verify-required usually hide the credential
+        // until the PIN is given (credProtect), so a silent check would wrongly say "not this
+        // key"; the PIN window names the key instead.
         0
     } else {
-        devices.iter_mut().position(|d| holds_key(d.as_mut(), req, &cdh)).ok_or(FidoError::NotThisKey)?
+        let answers: Vec<Holds> = devices.iter_mut().map(|d| holds_key(d.as_mut(), req, &cdh)).collect();
+        match answers.iter().position(|h| *h == Holds::Yes).or_else(|| answers.iter().position(|h| *h == Holds::Unknown)) {
+            Some(i) => i,
+            // A verify-required key hides its credential from the silent check – the first key
+            None if req.user_verification => 0,
+            None => return Err(FidoError::NotThisKey),
+        }
     };
     let dev = devices[index].as_mut();
+    let device = dev.name();
     let mut ch = Channel::open(dev)?;
     if ch.has_cbor() {
-        ctap2_sign(&mut ch, req, &cdh, ui)
+        ctap2_sign(&mut ch, req, &cdh, ui, &device)
     } else if ch.has_msg() {
         u2f_sign(&mut ch, req, &cdh, ui, false)
     } else {
@@ -507,6 +622,16 @@ pub(crate) mod soft {
         /// Number of "presence needed" answers before a U2F sign succeeds
         pub u2f_wait: u32,
         pub log: Arc<Mutex<Vec<String>>>,
+        /// PIN protocols offered (getInfo 0x06)
+        pub protocols: Vec<i64>,
+        /// CTAP 2.1: PIN token with permissions (subcommand 9) required
+        pub token_permissions: bool,
+        /// Built-in biometrics: Some(works?)
+        pub builtin_uv: Option<bool>,
+        /// Protocol of the current shared secret
+        proto: u8,
+        /// Only this key handle is known (None: every well-formed handle)
+        pub only: Option<Vec<u8>>,
     }
 
     impl SoftKey {
@@ -526,6 +651,11 @@ pub(crate) mod soft {
                 token: rand::random(),
                 u2f_wait: 2,
                 log: Arc::new(Mutex::new(Vec::new())),
+                protocols: vec![1],
+                token_permissions: false,
+                builtin_uv: None,
+                proto: 1,
+                only: None,
             }
         }
 
@@ -578,8 +708,15 @@ pub(crate) mod soft {
             let params = if msg.len() > 1 { cbor::decode(&msg[1..]).unwrap() } else { Value::Null };
             match msg[0] {
                 CTAP2_GET_INFO => {
-                    let opts = Value::map(vec![(Key::Text("clientPin".into()), Value::Bool(self.pin.is_some()))]);
-                    self.status(0, Some(Value::map(vec![(1i64, Value::Array(vec![Value::text("FIDO_2_0")])), (4, opts), (6, Value::Array(vec![Value::Int(1)]))])));
+                    let mut opts = vec![(Key::Text("clientPin".into()), Value::Bool(self.pin.is_some()))];
+                    if self.token_permissions {
+                        opts.push((Key::Text("pinUvAuthToken".into()), Value::Bool(true)));
+                    }
+                    if self.builtin_uv.is_some() {
+                        opts.push((Key::Text("uv".into()), Value::Bool(true)));
+                    }
+                    let protos = Value::Array(self.protocols.iter().map(|p| Value::Int(*p)).collect());
+                    self.status(0, Some(Value::map(vec![(1i64, Value::Array(vec![Value::text("FIDO_2_1")])), (4, Value::map(opts)), (6, protos)])));
                 }
                 CTAP2_CLIENT_PIN => match params.get(2).and_then(Value::as_int) {
                     Some(1) => {
@@ -592,20 +729,28 @@ pub(crate) mod soft {
                         self.secret = Some(sk);
                         self.status(0, Some(Value::map(vec![(1i64, cose_key(&pt))])));
                     }
-                    Some(5) => {
+                    Some(sub @ (5 | 9)) => {
+                        let proto = params.get(1).and_then(Value::as_int).unwrap() as u8;
+                        if !self.protocols.contains(&(proto as i64)) || (sub == 5 && self.token_permissions) || (sub == 9 && !self.token_permissions) {
+                            return self.status(0x01, None);
+                        }
+                        if sub == 9 && (params.get(9).and_then(Value::as_int) != Some(2) || params.get(10).and_then(Value::as_text).is_none()) {
+                            return self.status(0x02, None);
+                        }
+                        self.proto = proto;
                         let ka = params.get(3).unwrap();
                         let (x, y) = (ka.get(-2).and_then(Value::as_bytes).unwrap(), ka.get(-3).and_then(Value::as_bytes).unwrap());
                         let peer = p256::PublicKey::from_sec1_bytes(p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false).as_bytes()).unwrap();
                         let z = p256::ecdh::diffie_hellman(self.secret.as_ref().unwrap().to_nonzero_scalar(), peer.as_affine());
-                        let shared = Sha256::digest(z.raw_secret_bytes());
-                        let got = aes256_cbc(&shared, params.get(6).and_then(Value::as_bytes).unwrap(), false);
+                        let shared = PinProtocol::from_shared_point(proto, z.raw_secret_bytes());
+                        let got = shared.decrypt(params.get(6).and_then(Value::as_bytes).unwrap()).unwrap();
                         let want = Sha256::digest(self.pin.clone().unwrap_or_default().as_bytes());
                         if got[..] != want[..16] {
                             self.retries = self.retries.saturating_sub(1);
                             return self.status(if self.retries == 0 { ERR_PIN_BLOCKED } else { ERR_PIN_INVALID }, None);
                         }
                         let token = self.token;
-                        self.status(0, Some(Value::map(vec![(2i64, Value::Bytes(aes256_cbc(&shared, &token, true)))])));
+                        self.status(0, Some(Value::map(vec![(2i64, Value::Bytes(shared.encrypt(&token)))])));
                     }
                     _ => self.status(0x01, None),
                 },
@@ -615,17 +760,24 @@ pub(crate) mod soft {
                     let id = params.get(3).and_then(Value::as_array).and_then(|a| a[0].get("id")).and_then(Value::as_bytes).unwrap().to_vec();
                     let up = params.get(5).and_then(|o| o.get("up")).and_then(Value::as_bool).unwrap_or(true);
                     let mut flags = 0u8;
+                    let inline_uv = params.get(5).and_then(|o| o.get("uv")).and_then(Value::as_bool) == Some(true);
                     if let Some(tag) = params.get(6).and_then(Value::as_bytes) {
-                        let mut mac = <hmac::Hmac<Sha256> as hmac::Mac>::new_from_slice(&self.token).unwrap();
-                        hmac::Mac::update(&mut mac, &cdh);
-                        if hmac::Mac::finalize(mac).into_bytes()[..16] != tag[..] {
+                        let proto = params.get(7).and_then(Value::as_int).unwrap_or(1) as u8;
+                        if proto != self.proto || PinProtocol::authenticate(proto, &self.token, &cdh) != tag {
                             return self.status(ERR_PIN_AUTH_INVALID, None);
                         }
                         flags |= 0x04;
-                    } else if self.always_uv && up {
+                    } else if inline_uv {
+                        match self.builtin_uv {
+                            Some(true) => flags |= 0x04,
+                            Some(false) => return self.status(ERR_UV_INVALID, None),
+                            None => return self.status(ERR_INVALID_OPTION, None),
+                        }
+                    } else if self.always_uv {
+                        // alwaysUv: refused before the credential is even looked up
                         return self.status(ERR_PUAT_REQUIRED, None);
                     }
-                    if id.len() != 64 && !id.starts_with(b"-----BEGIN") {
+                    if (id.len() != 64 && !id.starts_with(b"-----BEGIN")) || self.only.as_ref().is_some_and(|o| *o != id) {
                         return self.status(ERR_NO_CREDENTIALS, None);
                     }
                     if up {
@@ -748,7 +900,7 @@ mod tests {
         fn touch(&self) {
             *self.touched.borrow_mut() += 1;
         }
-        fn pin(&self, retries: Option<u32>) -> Option<zeroize::Zeroizing<String>> {
+        fn pin(&self, retries: Option<u32>, _device: &str) -> Option<zeroize::Zeroizing<String>> {
             self.asked.borrow_mut().push(retries);
             let mut p = self.pins.borrow_mut();
             (!p.is_empty()).then(|| zeroize::Zeroizing::new(p.remove(0).to_string()))
@@ -819,6 +971,84 @@ mod tests {
         assert!(sign(&mut devs, &req(h.clone(), false), b"x", &ok).is_ok());
         let cancel = ui(vec![]);
         assert!(matches!(sign(&mut devs, &req(h, false), b"x", &cancel), Err(FidoError::Cancelled)));
+    }
+
+    #[test]
+    fn pin_protocol_2_with_token_permissions() {
+        let (h, vk) = ed_handle();
+        let mut key = SoftKey::new();
+        key.pin = Some("4321".into());
+        key.protocols = vec![2];
+        key.token_permissions = true;
+        let ui = ui(vec!["4321"]);
+        let mut devs: Vec<Box<dyn HidDevice>> = vec![Box::new(key)];
+        let a = sign(&mut devs, &req(h, true), b"p2", &ui).unwrap();
+        assert_eq!(a.flags & 0x05, 0x05);
+        vk.verify_strict(&signed_data(&a, b"p2"), &ed25519_dalek::Signature::from_slice(&a.signature).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_definite_answer_beats_an_always_uv_key() {
+        let (h, _) = ed_handle();
+        // first key: alwaysUv, does not hold the credential but cannot say so silently
+        let mut other = SoftKey::new();
+        other.always_uv = true;
+        other.pin = Some("0000".into());
+        other.only = Some(vec![1; 64]);
+        let other_log = other.log.clone();
+        let mut holder = SoftKey::new();
+        holder.only = Some(h.clone());
+        let ui = ui(vec![]);
+        let mut devs: Vec<Box<dyn HidDevice>> = vec![Box::new(other), Box::new(holder)];
+        assert!(sign(&mut devs, &req(h, false), b"two", &ui).is_ok());
+        assert!(ui.asked.borrow().is_empty(), "no PIN for the wrong key");
+        assert!(other_log.lock().unwrap().is_empty(), "nothing signed on the wrong key");
+    }
+
+    #[test]
+    fn failed_biometrics_fall_back_to_the_pin() {
+        let (h, _) = ed_handle();
+        let mut key = SoftKey::new();
+        key.pin = Some("1111".into());
+        key.builtin_uv = Some(false);
+        let ui = ui(vec!["1111"]);
+        let mut devs: Vec<Box<dyn HidDevice>> = vec![Box::new(key)];
+        assert!(sign(&mut devs, &req(h.clone(), true), b"bio", &ui).is_ok());
+        assert_eq!(ui.asked.borrow().len(), 1, "PIN asked after the failed fingerprint");
+        // Working biometrics: no PIN
+        let mut ok = SoftKey::new();
+        ok.pin = Some("1111".into());
+        ok.builtin_uv = Some(true);
+        let ui2 = self::ui(vec![]);
+        let mut devs: Vec<Box<dyn HidDevice>> = vec![Box::new(ok)];
+        assert!(sign(&mut devs, &req(h, true), b"bio", &ui2).is_ok());
+        assert!(ui2.asked.borrow().is_empty());
+    }
+
+    #[test]
+    fn oversized_or_stalled_messages_end_with_an_error() {
+        // An init packet announcing more than one CTAPHID message can hold
+        struct Bad(u16, bool);
+        impl HidDevice for Bad {
+            fn write_report(&mut self, _: &[u8; REPORT]) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn read_report(&mut self, _: Duration) -> std::io::Result<Option<[u8; REPORT]>> {
+                if self.1 {
+                    return Ok(None); // nothing more ever comes
+                }
+                self.1 = true;
+                let mut r = [0u8; REPORT];
+                r[..4].copy_from_slice(&[9, 9, 9, 9]);
+                r[4] = 0x80 | CMD_CBOR;
+                r[5..7].copy_from_slice(&self.0.to_be_bytes());
+                Ok(Some(r))
+            }
+        }
+        let deadline = Instant::now() + Duration::from_millis(300);
+        assert!(matches!(receive(&mut Bad(60000, false), [9, 9, 9, 9], deadline, None), Err(FidoError::Device(_))));
+        let deadline = Instant::now() + Duration::from_millis(300);
+        assert!(matches!(receive(&mut Bad(500, false), [9, 9, 9, 9], deadline, None), Err(FidoError::Timeout)));
     }
 
     #[test]

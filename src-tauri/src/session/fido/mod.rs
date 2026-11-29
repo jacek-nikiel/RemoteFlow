@@ -140,22 +140,42 @@ fn ssh_signature_tail(ecdsa: bool, a: &Assertion) -> Result<Vec<u8>, FidoError> 
     Ok(out)
 }
 
-/// Shown in the connecting tab's terminal; the PIN is asked in a RemoteFlow window.
+/// Shown in the connecting tab's terminal; the PIN is asked in a RemoteFlow window. Not used on
+/// Windows, where the system window asks for the touch and the PIN.
+#[cfg(not(target_os = "windows"))]
 struct AppUi;
 
+#[cfg(not(target_os = "windows"))]
 impl ctap::Ui for AppUi {
     fn touch(&self) {
         crate::session::agent::notify(
             tr!("\r\n\x1b[1;33m🔑 Dotknij klucza bezpieczeństwa…\x1b[0m\r\n", "\r\n\x1b[1;33m🔑 Touch your security key…\x1b[0m\r\n").to_string(),
         );
     }
-    fn pin(&self, retries: Option<u32>) -> Option<zeroize::Zeroizing<String>> {
-        pin::ask(retries)
+    fn pin(&self, retries: Option<u32>, device: &str) -> Option<zeroize::Zeroizing<String>> {
+        pin::ask(retries, device)
     }
 }
 
-/// Signs with the platform's way to the security key.
+/// One security key operation at a time: two tabs logging in together would interleave their
+/// messages on the same USB device (CTAPHID "channel busy") or open two Windows Security windows.
+static KEY_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Signs with the platform's way to the security key (queued behind other logins; the login
+/// time limit is paused meanwhile – the user may be typing a PIN for another tab).
 fn sign(req: &Request, message: &[u8]) -> Result<Assertion, FidoError> {
+    let _wait = crate::session::agent::UserWait::begin();
+    if crate::session::agent::aborted() {
+        return Err(FidoError::Cancelled);
+    }
+    let _key = KEY_IN_USE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if crate::session::agent::aborted() {
+        return Err(FidoError::Cancelled);
+    }
+    sign_locked(req, message)
+}
+
+fn sign_locked(req: &Request, message: &[u8]) -> Result<Assertion, FidoError> {
     #[cfg(target_os = "linux")]
     {
         let mut devices = linux::devices();
@@ -177,10 +197,6 @@ fn sign(req: &Request, message: &[u8]) -> Result<Assertion, FidoError> {
         let _ = (req, message, &AppUi);
         Err(FidoError::Unsupported)
     }
-}
-
-pub fn is_security_key(key: &ssh_key::PrivateKey) -> bool {
-    matches!(key.key_data(), KeypairData::SkEd25519(_) | KeypairData::SkEcdsaSha2NistP256(_))
 }
 
 struct SignContext<'a> {
@@ -338,7 +354,7 @@ mod login_tests {
                 struct Ui;
                 impl ctap::Ui for Ui {
                     fn touch(&self) {}
-                    fn pin(&self, _: Option<u32>) -> Option<zeroize::Zeroizing<String>> {
+                    fn pin(&self, _: Option<u32>, _: &str) -> Option<zeroize::Zeroizing<String>> {
                         None
                     }
                 }

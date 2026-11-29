@@ -64,6 +64,17 @@ pub fn vault_set_connection_password(connection_id: String, password: String, st
     vault_set_connection_password_impl(&connection_id, password, &state)
 }
 
+/// One saved connection as stored (secrets stay encrypted).
+pub(crate) fn vault_get_connection_impl(connection_id: &str, state: &AuthState) -> Result<Connection, String> {
+    let mgr = lock_auth(state)?;
+    let key = mgr.unlocked_key()?;
+    load_vault_verified(key)?
+        .connections
+        .into_iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| tr!("Nie znaleziono połączenia", "Connection not found").to_string())
+}
+
 pub(crate) fn vault_set_connection_password_impl(connection_id: &str, password: String, state: &AuthState) -> Result<Connection, String> {
     let password = Zeroizing::new(password);
     if password.is_empty() {

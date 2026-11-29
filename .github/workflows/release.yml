@@ -12,12 +12,15 @@ on:
   push:
     tags: ['v*']
 
+# Least privilege: read-only by default; only the jobs that create or fill the release can write
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   create-release:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     outputs:
       release_id: ${{ steps.release.outputs.result }}
     steps:
@@ -53,6 +56,8 @@ jobs:
 
   build:
     needs: create-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +182,8 @@ jobs:
   portable-manifest:
     needs: [create-release, build]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Add portable entries to latest.json
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

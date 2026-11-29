@@ -9,12 +9,33 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
-## Unreleased
+## 1.21.0 – security fixes, more reliable FIDO2 keys (PIN protocol 2, queued logins), quick connections saved with their password, import and export fixes
 
 ### Changed
+- **CI:** a light workflow (translations, TypeScript build, Rust tests) runs on every push to `main` and on pull requests – also on Dependabot's.
 - **Release workflow:** GitHub Actions updated (checkout 7, setup-node 7, github-script 9, tauri-action 1). The update file `latest.json` keeps plain download links – tauri-action 1 would write GitHub API links, which count against a per-IP limit of 60 requests an hour (a problem for many users behind one office address).
 
 ### Fixed
+- **Security review fixes:**
+  - Windows: `webauthn.dll` (FIDO2 keys) is loaded only from System32 – a planted DLL next to a portable copy (Downloads, USB stick) can no longer be loaded; the API is loaded once; empty results are checked.
+  - The security key PIN window closes and the waiting connection is cancelled when the vault locks; it never shows above the lock screen. The PIN hash is wiped from memory.
+  - The local port for FreeRDP / mstsc through a jump host accepts at most 2 connections at a time and stops after 3 failed jump host logins in a row (no open relay for other local programs, no account lockout on the bastion).
+  - Sending a folder (SFTP, RDP files) skips RemoteFlow's own data inside it (vault, backups), and a downloaded folder can no longer write into it.
+  - Every lock forgets scanned import passwords; a full lock also the quick connections; an import forgets its scan. Resolved credentials are wiped from memory.
+  - *Open folder* refuses network (UNC) paths and works only while the vault is unlocked.
+  - Release workflow: read-only permissions by default, write access only for the jobs that build the release.
+- **Security keys (FIDO2) more reliable:**
+  - The login time limit pauses while RemoteFlow waits for the touch or the PIN (and grows with every jump host) – typing a PIN no longer ends the connection. An abandoned login closes its PIN window and never logs in later.
+  - Several tabs logging in with one key at the same time are queued (no "channel busy", no overlapping Windows Security windows). PIN requests are queued too, and the window names the key.
+  - The SFTP window and RDP through a jump host show *Touch your security key* as a notice (they have no terminal).
+  - CTAP 2.1: PIN protocol 2 and PIN tokens with permissions; when the fingerprint fails or is blocked, the PIN is asked instead; with several keys plugged in, a key that cannot answer silently no longer wins over the one that holds the credential.
+  - USB reading: a signal (e.g. a FreeRDP window closing) no longer breaks the wait for the touch; damaged or endless messages end with an error. Windows: a missing key is reported as such.
+- **Connection window:** Esc closes it; marked as a dialog for screen readers; a credential profile with the SSH agent is labelled *SSH agent*; switching an existing connection to a private key opens the file choice.
+- **Shortcuts** Ctrl+L / Ctrl+B / Ctrl+R / F5 no longer act inside text fields, the file editor or dialogs (the Ctrl+Shift variants work everywhere).
+- **Quick connection saved in the vault** keeps its password (when none was typed) and its open tabs now belong to the saved connection; the SFTP folder pin is disabled for quick connections.
+- **Export of chosen folders** brings the jump hosts of the exported connections along (with their folders).
+- **Import from OpenSSH:** a multi-hop ProxyJump through a named Host keeps the whole route (a copy of that host goes through the previous hop); `CertificateFile` is imported (certificate login); encrypted key files ask for their passphrase when connecting. A jump host with an encrypted key and no saved passphrase gets a clear message also when the key comes from a credential profile.
+- **Tests** no longer touch the real temporary key folder.
 - **Drop-down lists on Linux** (e.g. the RDP resolution list) look the same as on Windows – WebKitGTK drew them as grey GTK buttons with their own arrow.
 
 ## 1.20.0 – FIDO2 security keys without the agent (Windows WebAuthn, Linux USB with PIN), translated starter folders, review fixes

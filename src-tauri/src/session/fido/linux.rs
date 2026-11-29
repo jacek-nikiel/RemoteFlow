@@ -23,18 +23,31 @@ impl HidDevice for Hidraw {
     }
 
     fn read_report(&mut self, timeout: Duration) -> std::io::Result<Option<[u8; REPORT]>> {
-        let mut fds = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-        // SAFETY: one valid pollfd for the duration of the call
-        let n = unsafe { libc::poll(&mut fds, 1, ms) };
-        if n < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        let deadline = std::time::Instant::now() + timeout;
+        let n = loop {
+            let mut fds = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let ms = deadline.saturating_duration_since(std::time::Instant::now()).as_millis().min(i32::MAX as u128) as i32;
+            // SAFETY: one valid pollfd for the duration of the call
+            let n = unsafe { libc::poll(&mut fds, 1, ms) };
+            if n >= 0 {
+                break n;
+            }
+            let err = std::io::Error::last_os_error();
+            // A signal (e.g. SIGCHLD of a FreeRDP process ending) only interrupts the wait
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                return Err(err);
+            }
+        };
         if n == 0 {
             return Ok(None);
         }
         let mut buf = [0u8; REPORT];
-        let got = self.file.read(&mut buf)?;
+        let got = loop {
+            match self.file.read(&mut buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => break other?,
+            }
+        };
         if got == 0 {
             return Err(std::io::Error::other("device removed"));
         }

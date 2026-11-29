@@ -723,7 +723,8 @@ export const SftpManager: React.FC<Props> = ({
     }
   };
   const hasSavedDirs = !!(savedDirs.local || savedDirs.remote);
-  const canSaveDirs = !!(local.path && remote.path);
+  // A quick connection is not in the vault – its folders cannot be remembered
+  const canSaveDirs = !!(local.path && remote.path) && !connectionId.startsWith('adhoc-');
 
   if (!isOpen) return null;
 

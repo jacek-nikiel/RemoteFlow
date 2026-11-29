@@ -238,6 +238,13 @@ pub async fn import_scan(source: String, pick: bool, state: tauri::State<'_, Aut
     Ok(result)
 }
 
+/// The key file exists and is passphrase-protected (OpenSSH, PuTTY or PEM).
+fn key_file_is_encrypted(path: &str) -> Option<bool> {
+    let bytes = read_limited(Path::new(path)).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    crate::session::ssh_keyauth::key_needs_passphrase(&text).then_some(true)
+}
+
 /// Imports the chosen entries of a scan (their jump hosts come along). `group_id`: existing
 /// folder; `new_group`: name of a new top-level folder (takes precedence); neither = top level.
 #[tauri::command]
@@ -277,7 +284,7 @@ pub fn import_apply(
     let now = chrono::Utc::now().to_rfc3339();
     let new_id = |prefix: &str| format!("{}-{}", prefix, &uuid::Uuid::new_v4().simple().to_string()[..10]);
 
-    update_vault(key, |v| {
+    let result = update_vault(key, |v| {
         let mut groups_added = 0usize;
         let base: Option<String> = match new_group.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             Some(name) => {
@@ -340,13 +347,18 @@ pub fn import_apply(
                 port: c.port,
                 username: c.username.clone(),
                 password_encrypted: c.password.as_ref().filter(|p| !p.is_empty()).map(|p| p.to_string()),
-                ssh_auth_type: if c.key_file.is_some() { "key".into() } else { "password".into() },
+                ssh_auth_type: match (&c.key_file, &c.certificate_file) {
+                    (Some(_), Some(_)) => "certificate".into(),
+                    (Some(_), None) => "key".into(),
+                    _ => "password".into(),
+                },
                 private_key_encrypted: None,
                 private_key_passphrase_encrypted: None,
                 certificate_content: None,
                 key_file_path: c.key_file.clone(),
-                certificate_file_path: None,
-                prompt_key_passphrase: None,
+                certificate_file_path: c.key_file.as_ref().and(c.certificate_file.clone()),
+                // An encrypted key file asks for its passphrase when connecting
+                prompt_key_passphrase: c.key_file.as_deref().and_then(key_file_is_encrypted),
                 jump_host_id: c.jump.as_ref().and_then(|j| ids.get(j).cloned()),
                 port_forwarding: c.forwards.clone(),
                 rdp_settings: None,
@@ -366,5 +378,11 @@ pub fn import_apply(
             added += 1;
         }
         Ok(ImportResult { connections: added, groups: groups_added, passwords })
-    })
+    })?;
+    // The scan (with any WinSCP passwords) is used up
+    drop(mgr);
+    if let Ok(mut scans) = SCANS.lock() {
+        scans.retain(|(id, _)| *id != scan_id);
+    }
+    Ok(result)
 }

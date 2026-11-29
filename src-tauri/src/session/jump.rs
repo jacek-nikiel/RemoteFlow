@@ -29,11 +29,17 @@ pub fn connect_via(jump: &JumpHost, host: &str, port: u16) -> Result<TcpStream, 
 
 /// Local port that leads through the jump host to `host:port` – for programs that need a TCP
 /// address (FreeRDP, mstsc). Every accepted connection logs in to the jump host on its own.
-/// Only loopback clients are accepted; the port closes when the handle is dropped.
+/// Only loopback clients are accepted, at most `MAX_FORWARD_CONNECTIONS` at a time (an RDP client
+/// needs one, a reconnect briefly two), and after `MAX_LOGIN_FAILURES` failed jump host logins in
+/// a row the port stops accepting – another local program cannot use it as an open relay or get
+/// the account locked out on the bastion (fail2ban). The port closes when the handle is dropped.
 pub struct JumpForward {
     pub port: u16,
     stop: Arc<AtomicBool>,
 }
+
+const MAX_FORWARD_CONNECTIONS: usize = 2;
+const MAX_LOGIN_FAILURES: u32 = 3;
 
 impl Drop for JumpForward {
     fn drop(&mut self) {
@@ -43,11 +49,22 @@ impl Drop for JumpForward {
     }
 }
 
+/// Counts a forwarded connection for as long as it lives.
+struct Slot(Arc<std::sync::atomic::AtomicUsize>);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub fn forward(jump: JumpHost, host: String, port: u16, report: Arc<dyn Fn(String) + Send + Sync>) -> Result<JumpForward, String> {
+    use std::sync::atomic::{AtomicU32, AtomicUsize};
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
     let local = listener.local_addr().map_err(|e| e.to_string())?.port();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
+    let active = Arc::new(AtomicUsize::new(0));
+    let failures = Arc::new(AtomicU32::new(0));
     std::thread::Builder::new()
         .name("rf-jump-fwd".into())
         .spawn(move || {
@@ -59,19 +76,36 @@ pub fn forward(jump: JumpHost, host: String, port: u16, report: Arc<dyn Fn(Strin
                 if !stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false) {
                     continue;
                 }
-                let (jump, host, report) = (jump.clone(), host.clone(), report.clone());
-                std::thread::spawn(move || match ssh_connect_raw(&jump.config) {
-                    Ok(bastion) => match bastion.channel_direct_tcpip(&host, port, None) {
-                        Ok(channel) => pump_until_closed(bastion, channel, stream),
-                        Err(e) => report(tr!(
-                            "Serwer pośredniczący „{}” nie połączył się z {}: {}",
-                            "Jump host “{}” could not reach {}: {}",
-                            jump.name,
-                            crate::session::host_port(&host, port),
-                            e
-                        )),
-                    },
-                    Err(e) => report(tr!("Serwer pośredniczący (jump host) „{}”: {}", "Jump host “{}”: {}", jump.name, e)),
+                if failures.load(Ordering::SeqCst) >= MAX_LOGIN_FAILURES {
+                    break; // the listener closes; the session reports the earlier errors
+                }
+                if active.fetch_add(1, Ordering::SeqCst) >= MAX_FORWARD_CONNECTIONS {
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    continue; // dropped – closes the extra connection
+                }
+                let slot = Slot(active.clone());
+                let (jump, host, report, failures) = (jump.clone(), host.clone(), report.clone(), failures.clone());
+                std::thread::spawn(move || {
+                    let _slot = slot;
+                    match ssh_connect_raw(&jump.config) {
+                        Ok(bastion) => {
+                            failures.store(0, Ordering::SeqCst);
+                            match bastion.channel_direct_tcpip(&host, port, None) {
+                                Ok(channel) => pump_until_closed(bastion, channel, stream),
+                                Err(e) => report(tr!(
+                                    "Serwer pośredniczący „{}” nie połączył się z {}: {}",
+                                    "Jump host “{}” could not reach {}: {}",
+                                    jump.name,
+                                    crate::session::host_port(&host, port),
+                                    e
+                                )),
+                            }
+                        }
+                        Err(e) => {
+                            failures.fetch_add(1, Ordering::SeqCst);
+                            report(tr!("Serwer pośredniczący (jump host) „{}”: {}", "Jump host “{}”: {}", jump.name, e))
+                        }
+                    }
                 });
             }
         })
@@ -179,6 +213,20 @@ mod tests {
         c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         let mut buf = [0u8; 7];
         c.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"SSH-2.0");
+        // A second connection is allowed, a third one at the same time is closed at once
+        let mut c2 = TcpStream::connect(("127.0.0.1", fwd.port)).unwrap();
+        c2.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        c2.read_exact(&mut buf).unwrap();
+        let mut c3 = TcpStream::connect(("127.0.0.1", fwd.port)).unwrap();
+        c3.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert!(matches!(c3.read(&mut buf), Ok(0) | Err(_)), "third connection must be closed");
+        // When one ends, a new one is accepted again
+        drop(c2);
+        std::thread::sleep(Duration::from_millis(500));
+        let mut c4 = TcpStream::connect(("127.0.0.1", fwd.port)).unwrap();
+        c4.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        c4.read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"SSH-2.0");
     }
 }

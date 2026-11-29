@@ -180,7 +180,7 @@ pub async fn sftp_transfer_upload(
     }
     let guard = CancelGuard::new(&transfer_id);
     let mut progress = progress_emitter(app.clone(), transfer_id);
-    tokio::task::spawn_blocking(move || transfer::upload_paths(&config, &local_paths, &remote_dir, &mut progress, &guard.flag))
+    tokio::task::spawn_blocking(move || transfer::upload_paths_checked(&config, &local_paths, &remote_dir, Some(&access), &mut progress, &guard.flag))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -195,10 +195,11 @@ pub async fn sftp_transfer_download(
     app: tauri::AppHandle,
 ) -> Result<transfer::TransferSummary, String> {
     let config = resolve_connection_ssh_config(&connection_id, &auth_state, &app)?;
-    localfs::local_access(&auth_state)?.check(&local_dir)?;
+    let access = localfs::local_access(&auth_state)?;
+    access.check(&local_dir)?;
     let guard = CancelGuard::new(&transfer_id);
     let mut progress = progress_emitter(app.clone(), transfer_id);
-    tokio::task::spawn_blocking(move || transfer::download_paths(&config, &remote_paths, &local_dir, &mut progress, &guard.flag))
+    tokio::task::spawn_blocking(move || transfer::download_paths_checked(&config, &remote_paths, &local_dir, Some(&access), &mut progress, &guard.flag))
         .await
         .map_err(|e| e.to_string())?
 }

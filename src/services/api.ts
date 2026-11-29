@@ -842,6 +842,12 @@ export const api = {
     return await invoke<Connection>('adhoc_connection_create', { protocol, host, port, username, sshAuthType, password: password || null });
   },
 
+  /** A quick connection saved in the vault: password and open tabs move to `savedId`. */
+  async adhocConnectionPromote(adhocId: string, savedId: string): Promise<Connection | null> {
+    if (!isTauri()) return null;
+    return await invoke<Connection | null>('adhoc_connection_promote', { adhocId, savedId });
+  },
+
   async adhocConnectionForget(connectionId: string): Promise<void> {
     if (isTauri()) await invoke<void>('adhoc_connection_forget', { connectionId });
   },

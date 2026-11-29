@@ -9,6 +9,7 @@
 //!   files and after every block of data; a partly downloaded file is discarded (the existing
 //!   local file stays untouched), a partly uploaded remote file is deleted.
 
+use crate::session::localfs::LocalAccess;
 use crate::session::sftp::SftpFileEntry;
 use crate::session::ssh::SshConnectionConfig;
 use serde::Serialize;
@@ -601,11 +602,17 @@ fn upload_one(
     remote_dir: &Path,
     depth: u32,
     sum: &mut TransferSummary,
+    access: Option<&LocalAccess>,
     progress: Progress,
     cancel: Cancel,
 ) {
     if cancel.load(Ordering::Relaxed) {
         sum.cancelled = true;
+        return;
+    }
+    // Every item, also inside a sent folder: RemoteFlow's own data (vault, backups) never leaves
+    if let Some(Err(e)) = access.map(|a| a.check(local)) {
+        sum.fail(e);
         return;
     }
     if depth > MAX_DEPTH {
@@ -652,7 +659,7 @@ fn upload_one(
         match std::fs::read_dir(local) {
             Ok(rd) => {
                 for item in rd.flatten() {
-                    upload_one(sftp, &item.path(), &target, depth + 1, sum, progress, cancel);
+                    upload_one(sftp, &item.path(), &target, depth + 1, sum, access, progress, cancel);
                     if sum.cancelled {
                         return;
                     }
@@ -749,10 +756,23 @@ fn replace_remote(sftp: &ssh2::Sftp, tmp: &Path, target: &Path) -> Result<(), St
     }
 }
 
+#[cfg(test)]
 pub fn upload_paths(
     config: &SshConnectionConfig,
     local_paths: &[String],
     remote_dir: &str,
+    progress: Progress,
+    cancel: Cancel,
+) -> Result<TransferSummary, String> {
+    upload_paths_checked(config, local_paths, remote_dir, None, progress, cancel)
+}
+
+/// Sends local files and folders; `access` refuses RemoteFlow's own data at every level.
+pub fn upload_paths_checked(
+    config: &SshConnectionConfig,
+    local_paths: &[String],
+    remote_dir: &str,
+    access: Option<&LocalAccess>,
     progress: Progress,
     cancel: Cancel,
 ) -> Result<TransferSummary, String> {
@@ -764,7 +784,7 @@ pub fn upload_paths(
     };
     let mut sum = TransferSummary::default();
     for lp in local_paths {
-        upload_one(&sftp, Path::new(lp), &remote_dir, 0, &mut sum, progress, cancel);
+        upload_one(&sftp, Path::new(lp), &remote_dir, 0, &mut sum, access, progress, cancel);
         if sum.cancelled {
             break;
         }
@@ -779,6 +799,7 @@ fn download_one(
     local_dir: &Path,
     depth: u32,
     sum: &mut TransferSummary,
+    access: Option<&LocalAccess>,
     progress: Progress,
     cancel: Cancel,
 ) {
@@ -821,6 +842,12 @@ fn download_one(
         }
     };
     let target = local_dir.join(&name);
+    // A downloaded folder must not write into RemoteFlow's own data (e.g. a remote folder named
+    // like the vault folder downloaded next to it)
+    if let Some(Err(e)) = access.map(|a| a.check(&target)) {
+        sum.fail(e);
+        return;
+    }
     // Never write through an existing local symbolic link: a link named like the downloaded
     // item would send the data wherever it points (outside the chosen folder).
     if is_local_link(&target) {
@@ -846,7 +873,7 @@ fn download_one(
                     if child_name == "." || child_name == ".." {
                         continue;
                     }
-                    download_one(sftp, &path, &child_stat, &target, depth + 1, sum, progress, cancel);
+                    download_one(sftp, &path, &child_stat, &target, depth + 1, sum, access, progress, cancel);
                     if sum.cancelled {
                         return;
                     }
@@ -916,10 +943,23 @@ fn download_to(
     result
 }
 
+#[cfg(test)]
 pub fn download_paths(
     config: &SshConnectionConfig,
     remote_paths: &[String],
     local_dir: &str,
+    progress: Progress,
+    cancel: Cancel,
+) -> Result<TransferSummary, String> {
+    download_paths_checked(config, remote_paths, local_dir, None, progress, cancel)
+}
+
+/// Downloads remote files and folders; `access` refuses writing into RemoteFlow's own data.
+pub fn download_paths_checked(
+    config: &SshConnectionConfig,
+    remote_paths: &[String],
+    local_dir: &str,
+    access: Option<&LocalAccess>,
     progress: Progress,
     cancel: Cancel,
 ) -> Result<TransferSummary, String> {
@@ -936,7 +976,7 @@ pub fn download_paths(
     for rp in remote_paths {
         let p = Path::new(rp);
         match sftp.lstat(p) {
-            Ok(stat) => download_one(&sftp, p, &stat, &local_dir, 0, &mut sum, progress, cancel),
+            Ok(stat) => download_one(&sftp, p, &stat, &local_dir, 0, &mut sum, access, progress, cancel),
             Err(e) => sum.fail(tr!("Nie można odczytać {}: {}", "Cannot read {}: {}", rp, e)),
         }
         if sum.cancelled {
@@ -1237,6 +1277,36 @@ pub(crate) mod sftp_e2e {
 
         with_pooled_sftp("k", &cfg, |sftp| remote_delete(sftp, &remote_root)).unwrap();
         release_pooled("k");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn own_data_is_never_sent_or_overwritten() {
+        let cfg = config();
+        let base = std::env::temp_dir().join(format!("rf-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let vault_dir = base.join("cfg").join("remoteflow");
+        std::fs::create_dir_all(&vault_dir).unwrap();
+        std::fs::write(vault_dir.join("vault.json"), b"secret").unwrap();
+        std::fs::write(vault_dir.join("notes.txt"), b"ok").unwrap();
+        let access = LocalAccess::for_test(&vault_dir, &[]);
+        let remote_root = with_pooled_sftp("guard", &cfg, |sftp| {
+            let home = sftp.realpath(Path::new(".")).unwrap();
+            let _ = remote_delete(sftp, &home.join("e2e-guard").to_string_lossy());
+            remote_mkdir(sftp, &home.to_string_lossy(), "e2e-guard")
+        })
+        .unwrap();
+        // Sending the parent folder: vault.json is refused, the rest goes
+        let up = upload_paths_checked(&cfg, &[base.join("cfg").to_string_lossy().to_string()], &remote_root, Some(&access), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!((up.files, up.failed), (1, 1), "{:?}", up.errors);
+        assert!(!Path::new(&format!("{remote_root}/cfg/remoteflow/vault.json")).exists());
+        // The server's folder "remoteflow" with a vault.json downloaded next to the real one
+        std::fs::write(format!("{remote_root}/cfg/remoteflow/vault.json"), b"evil").unwrap();
+        let down = download_paths_checked(&cfg, &[format!("{remote_root}/cfg/remoteflow")], base.join("cfg").to_str().unwrap(), Some(&access), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(down.failed, 1, "{:?}", down.errors);
+        assert_eq!(std::fs::read(vault_dir.join("vault.json")).unwrap(), b"secret");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -72,11 +72,18 @@ pub enum SshWorkerCommand {
 }
 
 /// Folder for the rare Windows fallback in [`ssh_connect_raw`] (per-user, not shared %TEMP%).
+#[cfg(not(test))]
 fn key_tmp_dir() -> std::path::PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("RemoteFlow")
         .join("ssh-tmp")
+}
+
+/// Tests never touch the user's real folder (the sweep would delete its files).
+#[cfg(test)]
+fn key_tmp_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("remoteflow-test-ssh-tmp-{}", std::process::id()))
 }
 
 /// Overwrites a file with zeros before deleting it (best effort – SSD wear levelling may keep
@@ -263,6 +270,10 @@ pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, St
         .ok_or_else(|| tr!("Serwer SSH nie przedstawił klucza hosta", "The SSH server did not present a host key").to_string())?;
     let fingerprint = fingerprint_from_digest(digest);
     (config.host_key_verifier.0)(&fingerprint)?;
+    // Abandoned by the login time limit: no credentials are sent any more
+    if crate::session::agent::aborted() {
+        return Err(tr!("Logowanie przerwane (limit czasu).", "Login abandoned (time limit).").to_string());
+    }
 
     if matches!(config.auth_type.as_str(), "key" | "certificate") {
       if let Some(key_content) = &config.private_key {
@@ -434,20 +445,52 @@ thread_local! {
 /// finish, the tab gets an error instead of staying in "connecting" forever. The abandoned
 /// attempt ends on its own; its result is dropped.
 fn connect_with_deadline(config: SshConnectionConfig) -> Result<ssh2::Session, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
     let (tx, rx) = std::sync::mpsc::channel();
     let notice = NEXT_NOTICE.with(|n| n.borrow().clone());
+    let abort = Arc::new(AtomicBool::new(false));
+    let abort_thread = abort.clone();
+    // Every jump host is one more login in a row
+    let mut hops = 0u32;
+    let mut jump = config.jump.as_deref();
+    while let Some(j) = jump {
+        hops += 1;
+        jump = j.config.jump.as_deref();
+    }
     std::thread::spawn(move || {
         crate::session::agent::set_notice(notice);
+        crate::session::agent::set_abort(Some(abort_thread));
         let _ = tx.send(ssh_connect_raw(&config));
     });
-    let limit = std::time::Duration::from_millis(u64::from(HANDSHAKE_TIMEOUT_MS) * 2 + 10_000);
-    rx.recv_timeout(limit).unwrap_or_else(|_| {
-        Err(tr!(
-            "Przekroczono czas logowania ({} s) – serwer lub obsługa klucza nie odpowiada.",
-            "Login timed out ({} s) – the server or key handling does not respond.",
-            limit.as_secs()
-        ))
-    })
+    let limit = Duration::from_millis((u64::from(HANDSHAKE_TIMEOUT_MS) * 2 + 10_000) * u64::from(1 + hops));
+    // Time spent waiting for the user (security key touch / PIN) is not counted, up to a cap
+    let cap = limit + Duration::from_secs(300);
+    let started = Instant::now();
+    let mut last = started;
+    let mut counted = Duration::ZERO;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("login thread ended".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let now = Instant::now();
+                if !crate::session::agent::someone_waits_for_user() {
+                    counted += now - last;
+                }
+                last = now;
+                if counted >= limit || now - started >= cap {
+                    // The abandoned attempt must not show a PIN window or log in later
+                    abort.store(true, Ordering::SeqCst);
+                    return Err(tr!(
+                        "Przekroczono czas logowania ({} s) – serwer lub obsługa klucza nie odpowiada.",
+                        "Login timed out ({} s) – the server or key handling does not respond.",
+                        limit.as_secs()
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// The terminal session loop: connects, starts the shell and moves data until the session ends.

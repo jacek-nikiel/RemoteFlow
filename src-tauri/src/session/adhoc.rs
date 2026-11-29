@@ -125,6 +125,40 @@ pub fn adhoc_connection_forget(connection_id: String) {
     }
 }
 
+/// A quick connection was saved in the vault as `saved_id`: its password goes along (when the
+/// saved one has none and it is the same server), its open tabs now belong to the saved
+/// connection and the quick connection is forgotten. Returns the saved connection as stored.
+#[tauri::command]
+pub fn adhoc_connection_promote(
+    adhoc_id: String,
+    saved_id: String,
+    auth_state: tauri::State<'_, crate::auth::AuthState>,
+    session_state: tauri::State<'_, crate::session::SessionState>,
+) -> Result<Option<Connection>, String> {
+    if !is_adhoc(&adhoc_id) || is_adhoc(&saved_id) {
+        return Ok(None);
+    }
+    let Some((quick, password)) = get(&adhoc_id) else { return Ok(None) };
+    let password = password.map(Zeroizing::new);
+    let saved = crate::auth::vault_get_connection_impl(&saved_id, &auth_state)?;
+    let same_server = saved.protocol == quick.protocol && saved.host.eq_ignore_ascii_case(&quick.host) && saved.port == quick.port;
+    let mut result = None;
+    if same_server && saved.password_encrypted.as_deref().is_none_or(str::is_empty) {
+        if let Some(p) = password.as_deref().filter(|p| !p.is_empty()) {
+            result = Some(crate::auth::vault_set_connection_password_impl(&saved_id, p.to_string(), &auth_state)?);
+        }
+    }
+    if same_server {
+        if let Ok(mut mgr) = session_state.lock() {
+            for s in mgr.sessions.values_mut().filter(|s| s.connection_id == adhoc_id) {
+                s.connection_id = saved_id.clone();
+            }
+        }
+        adhoc_connection_forget(adhoc_id);
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

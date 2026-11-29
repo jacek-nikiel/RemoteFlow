@@ -352,9 +352,10 @@ pub async fn ppk_save_as_openssh(
     let access = crate::session::localfs::local_access(&auth_state)?;
     let content = zeroize::Zeroizing::new(content);
     let passphrase = passphrase.map(zeroize::Zeroizing::new);
-    let pass = passphrase.as_deref().map(String::as_str).filter(|p| !p.is_empty());
-    let converted = crate::session::ppk::to_openssh(&content, pass, pass).map_err(|e| e.message())?;
     tokio::task::spawn_blocking(move || {
+        // Argon2 (format 3) takes a moment – off the async runtime's threads
+        let pass = passphrase.as_deref().map(String::as_str).filter(|p| !p.is_empty());
+        let converted = crate::session::ppk::to_openssh(&content, pass, pass).map_err(|e| e.message())?;
         let title = tr!("Zapisz klucz w formacie OpenSSH", "Save the key in the OpenSSH format");
         let Some(path) = save_file_dialog(title, "id_key", "OpenSSH", "key")? else {
             return Ok(None);

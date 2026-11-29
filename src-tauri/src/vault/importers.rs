@@ -22,6 +22,8 @@ pub struct ImportCandidate {
     pub port: u16,
     pub username: String,
     pub key_file: Option<String>,
+    /// OpenSSH certificate (`CertificateFile`), read at each connection.
+    pub certificate_file: Option<String>,
     /// `key` of the candidate used as the jump host.
     pub jump: Option<String>,
     pub forwards: Vec<PortForwardRule>,
@@ -47,6 +49,7 @@ impl ImportCandidate {
             port,
             username,
             key_file: None,
+            certificate_file: None,
             jump: None,
             forwards: Vec::new(),
             has_password: false,
@@ -261,6 +264,20 @@ pub mod ssh_config {
         }
     }
 
+    /// A copy of hop `key` that goes through `prev` (implicit – only someone's jump host).
+    fn via_copy(extra: &mut Vec<ImportCandidate>, named: Option<ImportCandidate>, key: &str, prev: &str) -> String {
+        let copy_key = format!("{key}>via>{prev}");
+        if !extra.iter().any(|j| j.key == copy_key) {
+            let Some(mut copy) = named.or_else(|| extra.iter().find(|j| j.key == key).cloned()) else { return key.to_string() };
+            copy.key = copy_key.clone();
+            copy.jump = Some(prev.to_string());
+            copy.implicit = true;
+            copy.forwards.clear();
+            extra.push(copy);
+        }
+        copy_key
+    }
+
     pub struct Env<'a> {
         pub home: &'a str,
         pub local_user: &'a str,
@@ -300,6 +317,8 @@ pub mod ssh_config {
 
         let mut out: Vec<ImportCandidate> = Vec::new();
         let mut extra_jumps: Vec<ImportCandidate> = Vec::new();
+        // Hops of each ProxyJump (index in `out`, keys in order) – linked after all hosts are read
+        let mut routes: Vec<(usize, Vec<String>)> = Vec::new();
         for alias in &aliases {
             // First value of each keyword wins; LocalForward & co. accumulate
             let mut first: HashMap<String, Vec<String>> = HashMap::new();
@@ -321,6 +340,9 @@ pub mod ssh_config {
             let mut c = ImportCandidate::new(format!("ssh:{alias}"), alias.clone(), host.clone(), port, user.clone());
             if let Some(id) = get("identityfile") {
                 c.key_file = Some(expand_tokens(&id, env, alias, &host, &user, port));
+            }
+            if let Some(cert) = get("certificatefile") {
+                c.certificate_file = Some(expand_tokens(&cert, env, alias, &host, &user, port));
             }
             for (kw, args) in forwards {
                 let r = match (kw.as_str(), args.as_slice()) {
@@ -350,7 +372,7 @@ pub mod ssh_config {
                 }
             });
             if let Some(spec) = jump_spec {
-                let mut prev: Option<String> = None;
+                let mut hops = Vec::new();
                 for hop in spec.split(',').map(str::trim).filter(|h| !h.is_empty()) {
                     let key = if let Some(a) = aliases.iter().find(|a| a.eq_ignore_ascii_case(hop)) {
                         format!("ssh:{a}")
@@ -364,25 +386,41 @@ pub mod ssh_config {
                         }
                         key
                     };
-                    if let Some(p) = &prev {
-                        // A later hop goes through the previous one (unless it has its own route)
-                        if let Some(j) = extra_jumps.iter_mut().find(|j| j.key == key) {
-                            j.jump.get_or_insert_with(|| p.clone());
-                        } else {
-                            // A saved Host of its own – its route is not changed for everybody
-                            c.notes.push(format!("ProxyJump {spec}"));
-                        }
-                    }
-                    prev = Some(key);
+                    hops.push(key);
                 }
-                c.jump = prev;
+                routes.push((out.len(), hops));
             }
-            for (kw, label) in [("certificatefile", "CertificateFile"), ("localcommand", "LocalCommand"), ("remotecommand", "RemoteCommand")] {
+            for (kw, label) in [("localcommand", "LocalCommand"), ("remotecommand", "RemoteCommand")] {
                 if first.contains_key(kw) {
                     c.notes.push(label.to_string());
                 }
             }
             out.push(c);
+        }
+        // ProxyJump a,b,c: each hop goes through the previous one. A named Host used as a later
+        // hop keeps its own route; when that differs, an extra copy of it goes through the
+        // previous hop (so `ssh -J a,b target` stays a,b and `ssh b` stays direct).
+        for (index, hops) in routes {
+            let mut prev: Option<String> = None;
+            for key in hops {
+                let mut cur = key.clone();
+                if let Some(p) = &prev {
+                    if let Some(j) = extra_jumps.iter_mut().find(|j| j.key == key) {
+                        if j.jump.is_none() {
+                            j.jump = Some(p.clone());
+                        } else if j.jump.as_ref() != Some(p) {
+                            cur = via_copy(&mut extra_jumps, None, &key, p);
+                        }
+                    } else if let Some(named) = out.iter().find(|c| c.key == key) {
+                        if named.jump.as_ref() != Some(p) {
+                            let named = named.clone();
+                            cur = via_copy(&mut extra_jumps, Some(named), &key, p);
+                        }
+                    }
+                }
+                prev = Some(cur);
+            }
+            out[index].jump = prev;
         }
         if blocks.iter().any(|b| b.patterns.iter().all(|p| p.contains(['*', '?']))) && aliases.is_empty() {
             warnings.push("only wildcard Host entries".into());
@@ -719,6 +757,7 @@ Host web1 web2
     HostName %h.example.com
     Port 2222
     IdentityFile ~/.ssh/id_web
+    CertificateFile ~/.ssh/id_web-cert.pub
     LocalForward 127.0.0.1:8080 localhost:80
     DynamicForward 1080
 
@@ -759,6 +798,7 @@ Match exec "true"
         let w = by("ssh:web2");
         assert_eq!((w.host.as_str(), w.port, w.username.as_str()), ("web2.example.com", 2222, "deploy"));
         assert_eq!(w.key_file.as_deref(), Some("/home/u/.ssh/id_web"));
+        assert_eq!(w.certificate_file.as_deref(), Some("/home/u/.ssh/id_web-cert.pub"));
         assert_eq!(w.forwards.len(), 2);
         assert_eq!(w.forwards[0].forward_type, "local");
         assert_eq!((w.forwards[0].local_port, w.forwards[0].remote_host.as_deref(), w.forwards[0].remote_port), (8080, Some("localhost"), Some(80)));
@@ -766,8 +806,13 @@ Match exec "true"
         assert_eq!(by("ssh:db").username, "deploy");
         assert_eq!(by("ssh:db").jump.as_deref(), Some("ssh:bastion"));
         assert_eq!(by("ssh:old").jump.as_deref(), Some("ssh:bastion"));
+        // ProxyJump admin@gw:2200,bastion: a copy of bastion that goes through gw
         let far = by("ssh:far");
-        assert_eq!(far.jump.as_deref(), Some("ssh:bastion"));
+        assert_eq!(far.jump.as_deref(), Some("ssh:bastion>via>jump:admin@gw.example.com:2200"));
+        let via = by("ssh:bastion>via>jump:admin@gw.example.com:2200");
+        assert!(via.implicit);
+        assert_eq!((via.host.as_str(), via.jump.as_deref()), ("bastion.example.com", Some("jump:admin@gw.example.com:2200")));
+        assert!(by("ssh:bastion").jump.is_none(), "bastion itself stays direct");
         let gw = by("jump:admin@gw.example.com:2200");
         assert!(gw.implicit);
         assert!(!c.iter().any(|x| x.key.contains("internal") || x.name == "*"));

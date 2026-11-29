@@ -8,40 +8,95 @@ interface PinRequest {
   id: string;
   /** Attempts left after a wrong PIN (null on the first request). */
   retries: number | null;
+  /** Name of the security key ("YubiKey 5 NFC"), empty when unknown. */
+  device: string;
 }
 
 /**
  * PIN of a FIDO2 security key, asked while an SSH connection waits for the key (Linux; on Windows
- * the system window asks). The PIN goes straight to the key and is not stored.
+ * the system window asks). The PIN goes straight to the key and is not stored. Requests are
+ * queued (one window at a time, each answered). Also shows the "touch your key" notice of logins
+ * without a terminal (SFTP window, RDP through a jump host).
  */
-export function FidoPinDialog() {
+export function FidoPinDialog({ unlocked }: { unlocked: boolean }) {
   const t = useT();
-  const [request, setRequest] = useState<PinRequest | null>(null);
+  const [queue, setQueue] = useState<PinRequest[]>([]);
   const [pin, setPin] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const request = queue[0] ?? null;
+
+  const unlockedRef = useRef(unlocked);
+  unlockedRef.current = unlocked;
 
   useEffect(() => {
     if (!isTauri()) return;
-    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    const keep = (fn: () => void) => {
+      // The component may be gone before listen() resolves
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    };
+    let noticeTimer: number | undefined;
     listen<PinRequest>('fido-pin-request', (event) => {
-      setPin('');
-      setRequest(event.payload);
-    }).then((fn) => {
-      unlisten = fn;
-    });
-    return () => unlisten?.();
+      // Never above the lock screen: a request made while locked is cancelled at once
+      if (!unlockedRef.current) {
+        void api.fidoPinAnswer(event.payload.id, null);
+        return;
+      }
+      setQueue((q) => [...q, event.payload]);
+    }).then(keep);
+    // One request (timed out / login abandoned) or all of them (vault locked) were cancelled
+    listen<string | null>('fido-pin-cancel', (event) => {
+      const id = event.payload;
+      setQueue((q) => (id ? q.filter((r) => r.id !== id) : []));
+    }).then(keep);
+    listen<string>('security-key-notice', (event) => {
+      setNotice(event.payload);
+      window.clearTimeout(noticeTimer);
+      noticeTimer = window.setTimeout(() => setNotice(null), 15000);
+    }).then(keep);
+    return () => {
+      disposed = true;
+      window.clearTimeout(noticeTimer);
+      unlisteners.forEach((fn) => fn());
+    };
   }, []);
 
+  // Locked while requests are open (the backend cancels too; this also clears the typed PIN)
   useEffect(() => {
-    if (request) input.current?.focus();
-  }, [request]);
+    if (unlocked || queue.length === 0) return;
+    queue.forEach((r) => void api.fidoPinAnswer(r.id, null));
+    setPin('');
+    setQueue([]);
+  }, [unlocked, queue]);
 
-  if (!request) return null;
+  useEffect(() => {
+    setPin('');
+    if (request) input.current?.focus();
+  }, [request?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const noticeBox = notice && unlocked && !request && (
+    <div
+      role="status"
+      className="fixed bottom-6 left-1/2 z-[130] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-amber-500/40 bg-slate-900/95 px-4 py-2 text-xs text-amber-200 shadow-2xl"
+    >
+      <KeyRound className="h-4 w-4 shrink-0 text-amber-400" />
+      <span>{notice}</span>
+      <button type="button" onClick={() => setNotice(null)} className="ml-2 text-slate-400 hover:text-white" aria-label={t('Zamknij')}>
+        ×
+      </button>
+    </div>
+  );
+
+  if (!request || !unlocked) return noticeBox || null;
 
   const answer = (value: string | null) => {
     void api.fidoPinAnswer(request.id, value);
     setPin('');
-    setRequest(null);
+    setQueue((q) => q.filter((r) => r.id !== request.id));
+    setNotice(null);
   };
 
   return (
@@ -68,6 +123,7 @@ export function FidoPinDialog() {
           {t('PIN klucza bezpieczeństwa')}
         </h2>
         <p className="text-sm">{t('Klucz SSH wymaga weryfikacji – wpisz PIN klucza bezpieczeństwa FIDO2 (np. YubiKey). Potem dotknij klucza.')}</p>
+        {request.device && <p className="text-xs text-slate-400">{t('Klucz: {name}', { name: request.device })}</p>}
         {request.retries !== null && (
           <p role="alert" className="text-sm text-red-400">
             {tn(request.retries, ['Błędny PIN – została {n} próba.', 'Błędny PIN – zostały {n} próby.', 'Błędny PIN – zostało {n} prób.'], { n: request.retries })}

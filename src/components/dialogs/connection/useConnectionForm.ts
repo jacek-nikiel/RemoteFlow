@@ -105,7 +105,8 @@ export function useConnectionForm({
       setPassphrase('');
       setKeyFilePath(editingConnection.keyFilePath || '');
       setPromptKeyPassphrase(Boolean(editingConnection.promptKeyPassphrase));
-      setKeyInputMode(editingConnection.keyFilePath ? 'file' : 'text');
+      // A saved key text opens as text; otherwise (no key yet, or a file) the file choice
+      setKeyInputMode(editingConnection.keyFilePath || !editingConnection.privateKeyEncrypted ? 'file' : 'text');
       setCertificateContent(editingConnection.certificateContent || '');
       setCertFilePath(editingConnection.certificateFilePath || '');
       setCertInputMode(editingConnection.certificateFilePath || !editingConnection.certificateContent ? 'file' : 'text');

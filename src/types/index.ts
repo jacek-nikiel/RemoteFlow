@@ -167,6 +167,8 @@ export interface ImportCandidate {
   port: number;
   username: string;
   keyFile?: string | null;
+  /** OpenSSH certificate (CertificateFile) */
+  certificateFile?: string | null;
   jump?: string | null;
   forwards: PortForwardRule[];
   hasPassword: boolean;

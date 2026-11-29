@@ -30,12 +30,60 @@ pub fn set_notice(notice: Option<Notice>) {
     NOTICE.with(|n| *n.borrow_mut() = notice);
 }
 
+/// Shows a security key message: in the connecting tab's terminal, or – for logins without a
+/// terminal (SFTP window, RDP through a jump host) – as a notice in the window.
 pub(crate) fn notify(text: String) {
-    NOTICE.with(|n| {
-        if let Some(f) = n.borrow().as_ref() {
-            f(text);
+    let shown = NOTICE.with(|n| match n.borrow().as_ref() {
+        Some(f) => {
+            f(text.clone());
+            true
         }
+        None => false,
     });
+    if !shown {
+        crate::session::fido::pin::notice(&text);
+    }
+}
+
+thread_local! {
+    /// Set by the login time limit when it gives up: a late PIN / touch request is not shown.
+    static ABORT: RefCell<Option<Arc<std::sync::atomic::AtomicBool>>> = const { RefCell::new(None) };
+}
+
+pub fn set_abort(flag: Option<Arc<std::sync::atomic::AtomicBool>>) {
+    ABORT.with(|a| *a.borrow_mut() = flag);
+}
+
+/// The login on this thread was abandoned (time limit).
+pub fn aborted() -> bool {
+    ABORT.with(|a| a.borrow().as_ref().is_some_and(|f| f.load(std::sync::atomic::Ordering::SeqCst)))
+}
+
+pub fn abort_flag() -> Option<Arc<std::sync::atomic::AtomicBool>> {
+    ABORT.with(|a| a.borrow().clone())
+}
+
+/// Logins that wait for the user right now (touch, PIN, Windows Security window). The login time
+/// limit does not run while one waits – typing a PIN must not end the connection.
+static USER_WAITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub struct UserWait(());
+
+impl UserWait {
+    pub fn begin() -> UserWait {
+        USER_WAITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        UserWait(())
+    }
+}
+
+impl Drop for UserWait {
+    fn drop(&mut self) {
+        USER_WAITS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub fn someone_waits_for_user() -> bool {
+    USER_WAITS.load(std::sync::atomic::Ordering::SeqCst) > 0
 }
 
 trait Stream: Read + Write {}
@@ -184,6 +232,7 @@ unsafe extern "C" fn sk_sign_callback(
         }
         let ctx = &mut *((*abstract_) as *mut SignContext);
         let message = std::slice::from_raw_parts(data, data_len);
+        let _wait = UserWait::begin();
         let Ok(full) = ctx.agent.sign(ctx.blob, message) else {
             ctx.failed = true;
             return -1;

@@ -455,11 +455,21 @@ pub(crate) fn vault_unlock_master_impl(master_password: &str, accept_modified: O
     Ok(build_status(Some(&vault), &mgr, warning))
 }
 
+/// What every lock forgets: scanned import passwords and a pending security key PIN request
+/// (its window closes). A full lock (no PIN) also forgets the quick connections and their
+/// passwords; with a PIN lock they stay, like the open sessions.
+pub(crate) fn forget_on_lock(full: bool) {
+    forget_scans();
+    crate::session::fido::pin::cancel_all();
+    if full {
+        crate::session::adhoc::clear();
+    }
+}
+
 #[tauri::command]
 pub fn vault_lock(state: tauri::State<'_, AuthState>, app: tauri::AppHandle) -> Result<(), String> {
     crate::session::rdp_embed::set_locked(&app, true);
-    crate::session::adhoc::clear();
-    forget_scans();
+    forget_on_lock(true);
     let mut mgr = lock_auth(&state)?;
     mgr.clear();
     Ok(())
@@ -482,10 +492,14 @@ pub(crate) fn vault_lock_to_pin_impl(state: &AuthState) -> Result<bool, String> 
         mgr.is_unlocked = false;
         mgr.is_pin_locked = true;
         mgr.failed_pin_attempts = 0;
+        drop(mgr);
+        forget_on_lock(false);
         return Ok(true);
     }
     // PIN not configured: full lock.
     mgr.clear();
+    drop(mgr);
+    forget_on_lock(true);
     Ok(false)
 }
 
@@ -496,16 +510,19 @@ pub fn lock_on_os_session_lock(state: &AuthState) -> Option<bool> {
     if !mgr.is_unlocked {
         return None;
     }
-    if mgr.pin_wrap.is_some() {
+    let pin_locked = if mgr.pin_wrap.is_some() {
         mgr.master_key = None;
         mgr.is_unlocked = false;
         mgr.is_pin_locked = true;
         mgr.failed_pin_attempts = 0;
-        Some(true)
+        true
     } else {
         mgr.clear();
-        Some(false)
-    }
+        false
+    };
+    drop(mgr);
+    forget_on_lock(!pin_locked);
+    Some(pin_locked)
 }
 
 #[tauri::command]
@@ -640,7 +657,7 @@ pub fn vault_reset(state: tauri::State<'_, AuthState>) -> Result<VaultStatus, St
     // Non-destructive: the current file is renamed to vault.json.bak_<timestamp>.
     delete_vault()?;
     crate::vault::known_hosts::forget_verified();
-    crate::session::adhoc::clear();
+    forget_on_lock(true);
     let mut mgr = lock_auth(&state)?;
     mgr.clear();
     Ok(build_status(None, &mgr, None))

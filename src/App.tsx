@@ -32,7 +32,18 @@ import { effectiveSshAuthType } from './utils/sshAuth';
 /** The key goes to a session: the SSH terminal (xterm.js) or the embedded RDP picture. */
 function isSessionKeyTarget(e: KeyboardEvent): boolean {
   return e.composedPath().some(
-    (el) => el instanceof HTMLElement && (el.tagName === 'IRON-REMOTE-DESKTOP' || el.classList.contains('xterm'))
+    (el) =>
+      el instanceof HTMLElement &&
+      (el.tagName === 'IRON-REMOTE-DESKTOP' ||
+        el.classList.contains('xterm') ||
+        // Text fields, the file editor and open dialogs keep their own keys (Ctrl+L/B/R/F5…);
+        // the Ctrl+Shift shortcuts work everywhere
+        el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' ||
+        el.isContentEditable ||
+        el.classList.contains('cm-editor') ||
+        el.getAttribute('role') === 'dialog')
   );
 }
 
@@ -60,6 +71,8 @@ const t = useT();
   const allConnections = useMemo(() => [...connections, ...adhocConnections], [connections, adhocConnections]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [connDraft, setConnDraft] = useState<Partial<Connection> | null>(null);
+  // Quick connection the draft came from (its password and tabs move to the saved connection)
+  const draftAdhocIdRef = useRef<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [layout, setLayout] = useState<WorkspaceLayout>('single');
   const [paneSlots, setPaneSlots] = useState<string[]>([]);
@@ -889,6 +902,16 @@ const t = useT();
       if (latest && !latest.isUnlocked) setVaultStatus(latest);
       throw error;
     }
+    // Saved from a quick connection: its password (when none was typed) and its open tabs go to
+    // the saved connection, the quick connection is forgotten
+    const adhocId = draftAdhocIdRef.current;
+    draftAdhocIdRef.current = null;
+    if (adhocId && !conn.id.startsWith('adhoc-')) {
+      const promoted = await api.adhocConnectionPromote(adhocId, saved.id).catch(() => null);
+      if (promoted) saved = promoted;
+      setSessions((prev) => prev.map((s) => (s.connectionId === adhocId ? { ...s, connectionId: saved.id } : s)));
+      setAdhocConnections((prev) => prev.filter((c) => c.id !== adhocId));
+    }
     setConnections((prev) => {
       const idx = prev.findIndex((c) => c.id === saved.id);
       return idx >= 0 ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved];
@@ -1199,6 +1222,7 @@ const t = useT();
               setEditingConn(null);
               setDefaultGroupId(null);
               setConnDraft({ name: conn.host, protocol: conn.protocol, host: conn.host, port: conn.port, username: conn.username, sshAuthType: conn.sshAuthType });
+              draftAdhocIdRef.current = conn.id;
               setIsConnModalOpen(true);
             }}
           />
@@ -1283,6 +1307,7 @@ const t = useT();
         onClose={() => {
           setIsConnModalOpen(false);
           setConnDraft(null);
+          draftAdhocIdRef.current = null;
         }}
         onSave={handleSaveConnection}
         editingConnection={editingConn}
@@ -1388,7 +1413,7 @@ const t = useT();
       onQuickConnect={handleQuickConnect}
     />
     <RdpCertificateDialog sessions={sessions} unlocked={!!vaultStatus?.isUnlocked} />
-    <FidoPinDialog />
+    <FidoPinDialog unlocked={!!vaultStatus?.isUnlocked} />
     <EmptyPasswordDialog unlocked={!!vaultStatus?.isUnlocked} onSaved={(saved) => {
       setConnections((prev) => prev.map((conn) => conn.id === saved.id ? saved : conn));
     }} />

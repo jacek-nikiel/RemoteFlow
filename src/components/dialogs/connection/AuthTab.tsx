@@ -53,7 +53,7 @@ export const AuthTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
             <option value="">{t('(Brak - wprowadź dane jednorazowo poniżej)')}</option>
             {credentials.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} — {c.username} ({c.authType === 'password' ? t('Hasło') : c.authType === 'key' ? t('Klucz prywatny') : t('Certyfikat')})
+                {c.name} — {c.username} ({c.authType === 'password' ? t('Hasło') : c.authType === 'key' ? t('Klucz prywatny') : c.authType === 'agent' ? t('Agent SSH') : t('Certyfikat')})
               </option>
             ))}
           </select>

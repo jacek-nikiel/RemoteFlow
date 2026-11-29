@@ -65,6 +65,12 @@ pub fn require_unlocked(auth_state: &AuthState) -> Result<(), String> {
 }
 
 impl LocalAccess {
+    /// Guard for tests: the vault folder and the protected folders given directly.
+    #[cfg(test)]
+    pub fn for_test(vault_dir: &Path, protected_dirs: &[&Path]) -> LocalAccess {
+        LocalAccess { vault_dir: Some(canonical_lenient(vault_dir)), protected_dirs: protected_dirs.iter().map(|d| canonical_lenient(d)).collect() }
+    }
+
     /// A file or folder that is read, written or created: refused when it is protected data.
     pub fn check(&self, path: impl AsRef<Path>) -> Result<(), String> {
         let p = canonical_lenient(path.as_ref());

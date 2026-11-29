@@ -16,7 +16,19 @@ export const ConnectionModal: React.FC<ConnectionModalProps> = (props) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-      <div className="flex h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connection-modal-title"
+        onKeyDown={(e) => {
+          // Esc closes like the X button – unless a field handled it (lists, the new-folder field)
+          if (e.key === 'Escape' && !e.defaultPrevented && !saving) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+        className="flex h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl overflow-hidden"
+      >
         {/* Modal Header */}
         <div className="flex h-14 items-center justify-between border-b border-slate-800 px-6 bg-slate-900/80">
           <div className="flex items-center gap-2.5">
@@ -30,7 +42,7 @@ export const ConnectionModal: React.FC<ConnectionModalProps> = (props) => {
               {protocol === 'ssh' ? <Terminal className="h-4 w-4" /> : <Monitor className="h-4 w-4" />}
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">
+              <h2 id="connection-modal-title" className="text-sm font-bold text-white">
                 {editingConnection ? t('Edytuj połączenie') : t('Nowe połączenie')}
               </h2>
               <p className="text-[11px] text-slate-400">

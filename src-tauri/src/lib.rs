@@ -153,6 +153,7 @@ pub fn run() {
             auth::import_apply,
             session::adhoc::adhoc_connection_create,
             session::adhoc::adhoc_connection_forget,
+            session::adhoc::adhoc_connection_promote,
             session::sftp_rename,
             session::sftp_move,
             session::sftp_chmod,
