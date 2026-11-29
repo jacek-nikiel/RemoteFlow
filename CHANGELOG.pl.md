@@ -11,6 +11,9 @@ wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
 ## Niewydane (trafi do kolejnej wersji)
 
+### Zmienione
+- **Proces wydania:** zaktualizowane akcje GitHub (checkout 7, setup-node 7, github-script 9, tauri-action 1). Plik aktualizacji `latest.json` zachowuje zwykłe linki do pobrania – tauri-action 1 wpisywałby linki do API GitHuba, objęte limitem 60 zapytań na godzinę na adres IP (problem przy wielu użytkownikach za jednym adresem biura).
+
 ### Poprawione
 - **Listy rozwijane na Linuksie** (np. wybór rozdzielczości RDP) wyglądają tak samo jak na Windows – WebKitGTK rysował je jako szare przyciski GTK z własną strzałką.
 

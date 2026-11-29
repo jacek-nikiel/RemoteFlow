@@ -11,6 +11,9 @@ release notes, and the in-app update notice shows the one in the interface langu
 
 ## Unreleased
 
+### Changed
+- **Release workflow:** GitHub Actions updated (checkout 7, setup-node 7, github-script 9, tauri-action 1). The update file `latest.json` keeps plain download links – tauri-action 1 would write GitHub API links, which count against a per-IP limit of 60 requests an hour (a problem for many users behind one office address).
+
 ### Fixed
 - **Drop-down lists on Linux** (e.g. the RDP resolution list) look the same as on Windows – WebKitGTK drew them as grey GTK buttons with their own arrow.
 

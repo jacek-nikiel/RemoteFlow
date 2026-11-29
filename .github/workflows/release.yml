@@ -21,7 +21,7 @@ jobs:
     outputs:
       release_id: ${{ steps.release.outputs.result }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check that the tag matches the version and the updater key is set
         run: |
@@ -36,7 +36,7 @@ jobs:
 
       - name: Create draft release
         id: release
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -62,7 +62,7 @@ jobs:
           - platform: ubuntu-22.04
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Linux build dependencies
         if: startsWith(matrix.platform, 'ubuntu')
@@ -71,7 +71,7 @@ jobs:
           sudo apt-get install -y build-essential pkg-config file patchelf libarchive-tools zstd libssl-dev libwebkit2gtk-4.1-dev \
             libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -99,7 +99,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build, sign and upload
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -110,7 +110,7 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           releaseBody: ${{ steps.notes.outputs.body }}
           args: --config src-tauri/tauri.release.conf.json
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
 
       # Portable program (no installer): the same executable the installers contain, signed for the
       # in-app updater of portable copies (latest.json entry {os}-x86_64-portable, see below)
@@ -131,7 +131,7 @@ jobs:
           ls -l portable
 
       - name: Portable program – upload
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -158,7 +158,7 @@ jobs:
 
       - name: Arch Linux package – upload
         if: startsWith(matrix.platform, 'ubuntu')
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -179,7 +179,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Add portable entries to latest.json
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -195,6 +195,19 @@ jobs:
             const manifestAsset = assets.find((a) => a.name === 'latest.json');
             if (!manifestAsset) throw new Error('latest.json is missing in the release');
             const manifest = JSON.parse(await download(manifestAsset));
+            // tauri-action v1 writes API asset URLs (api.github.com/…/releases/assets/<id>): they need an
+            // "Accept: application/octet-stream" header and count against the API rate limit of the
+            // user's IP (60 requests per hour without a token – a problem behind a shared office NAT).
+            // The installers' entries get the plain download URL of the published release instead.
+            const downloadUrl = (name) => `https://github.com/${owner}/${repo}/releases/download/${tag}/${encodeURIComponent(name)}`;
+            for (const [key, entry] of Object.entries(manifest.platforms)) {
+              const id = /\/releases\/assets\/(\d+)$/.exec(entry.url || '')?.[1];
+              if (!id) continue;
+              const asset = assets.find((a) => String(a.id) === id);
+              if (!asset) throw new Error(`latest.json: asset ${id} of ${key} is missing in the release`);
+              entry.url = downloadUrl(asset.name);
+              core.info(`${key}: ${asset.name}`);
+            }
             const platforms = { '_x64-portable.exe': 'windows-x86_64-portable', '_amd64-portable': 'linux-x86_64-portable' };
             for (const asset of assets) {
               const suffix = Object.keys(platforms).find((s) => asset.name.endsWith(s));
@@ -203,7 +216,7 @@ jobs:
               if (!sig) throw new Error(`Missing signature for ${asset.name}`);
               manifest.platforms[platforms[suffix]] = {
                 signature: (await download(sig)).trim(),
-                url: `https://github.com/${owner}/${repo}/releases/download/${tag}/${encodeURIComponent(asset.name)}`,
+                url: downloadUrl(asset.name),
               };
               core.info(`${platforms[suffix]}: ${asset.name}`);
             }
@@ -217,13 +230,13 @@ jobs:
   tests:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
             libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
