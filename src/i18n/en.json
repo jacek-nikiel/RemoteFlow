@@ -1121,5 +1121,10 @@
   "Produkcja (Linux/SSH)": "Production (Linux/SSH)",
   "Serwery Windows (RDP)": "Windows servers (RDP)",
   "Tunele & Bastion": "Tunnels & bastion",
-  "Klucz: {name}": "Key: {name}"
+  "Klucz: {name}": "Key: {name}",
+  "Zamknij połączenie {name}": "Close connection {name}",
+  "Zamknij połączenie (Delete)": "Close the connection (Delete)",
+  "Szukaj: host, port, SSH / RDP, odcisk…": "Search: host, port, SSH / RDP, fingerprint…",
+  "Szukaj zaufanego hosta": "Search trusted hosts",
+  "Brak pasujących serwerów.": "No matching servers."
 }

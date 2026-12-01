@@ -19,6 +19,7 @@ import {
   Palette,
   SquareTerminal,
   Download,
+  Search,
 } from 'lucide-react';
 import { APP_VERSION } from '../../version';
 import { announceUpdate, autoCheckEnabled, checkForUpdate, setAutoCheckEnabled, skipVersion } from '../../utils/updater';
@@ -75,6 +76,7 @@ export const SettingsModal: React.FC<Props> = ({
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [vaultPath, setVaultPath] = useState<string>('');
   const [knownHosts, setKnownHosts] = useState<KnownHostEntry[]>([]);
+  const [hostQuery, setHostQuery] = useState('');
   // Backups
   const [backupSettings, setBackupSettings] = useState<BackupSettings>({
     enabled: true,
@@ -250,6 +252,13 @@ export const SettingsModal: React.FC<Props> = ({
       setChangingPassword(false);
     }
   };
+
+  // Every word must appear in the entry ("ssh 10.0.0", "rdp srv", part of a fingerprint)
+  const hostWords = hostQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const shownHosts = knownHosts.filter((h) => {
+    const text = `${h.id} ${h.id.replace(/:/g, ' ')} ${h.fingerprint}`.toLowerCase();
+    return hostWords.every((w) => text.includes(w));
+  });
 
   if (!isOpen) return null;
 
@@ -781,11 +790,39 @@ export const SettingsModal: React.FC<Props> = ({
               <p className="text-[11px] text-slate-400">
                 {t('Odcisk serwera jest zapamiętywany przy pierwszym połączeniu. Jeśli później się zmieni, połączenie zostanie przerwane przed wysłaniem hasła. Usuń wpis tylko wtedy, gdy zmiana jest zamierzona.')}
               </p>
+              {knownHosts.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                    <input
+                      type="search"
+                      value={hostQuery}
+                      onChange={(e) => setHostQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        // Esc clears the search first, the window closes on the next one
+                        if (e.key === 'Escape' && hostQuery) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setHostQuery('');
+                        }
+                      }}
+                      placeholder={t('Szukaj: host, port, SSH / RDP, odcisk…')}
+                      aria-label={t('Szukaj zaufanego hosta')}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 py-1.5 pl-8 pr-2 text-[11px] text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                    />
+                  </div>
+                  <span className="shrink-0 text-[10px] text-slate-500">
+                    {shownHosts.length}/{knownHosts.length}
+                  </span>
+                </div>
+              )}
               {knownHosts.length === 0 ? (
                 <div className="text-[11px] text-slate-500">{t('Brak zapamiętanych serwerów.')}</div>
+              ) : shownHosts.length === 0 ? (
+                <div className="text-[11px] text-slate-500">{t('Brak pasujących serwerów.')}</div>
               ) : (
                 <ul className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {knownHosts.map((h) => (
+                  {shownHosts.map((h) => (
                     <li
                       key={h.id}
                       className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-1.5"

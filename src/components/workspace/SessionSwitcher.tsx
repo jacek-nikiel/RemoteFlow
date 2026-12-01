@@ -5,6 +5,7 @@ import { Connection, Group, SessionInfo } from '../../types';
 import { OverflowText } from '../common/OverflowText';
 import { useT } from '../../i18n';
 import { useMenuPosition } from '../../utils/useMenuPosition';
+import { anchorFromElement, DialogAnchor } from '../dialogs/ConfirmDialog';
 
 interface Props {
   sessions: SessionInfo[];
@@ -12,10 +13,12 @@ interface Props {
   groups: Group[];
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
+  /** Closes an open connection from the list (the confirmation, if on, appears next to the row). */
+  onCloseSession?: (id: string, anchor?: DialogAnchor | null) => void;
   compact?: boolean;
 }
 
-export function SessionSwitcher({ sessions, connections, groups, activeSessionId, onSelectSession, compact = false }: Props) {
+export function SessionSwitcher({ sessions, connections, groups, activeSessionId, onSelectSession, onCloseSession, compact = false }: Props) {
   const t = useT();
   const menuId = useId();
   const label = compact ? t('Przełącz sesję w tym oknie') : t('Lista otwartych połączeń');
@@ -49,6 +52,20 @@ export function SessionSwitcher({ sessions, connections, groups, activeSessionId
 
   const close = () => { setAnchor(null); trigger.current?.focus(); };
   const select = (id: string) => { onSelectSession(id); close(); };
+  // The list stays open to close more connections – unless a confirmation opened (it is drawn
+  // below this list, so the list makes room for it)
+  const closeSession = (id: string, from: HTMLElement | null) => {
+    if (!onCloseSession) return;
+    const index = matches.findIndex((session) => session.sessionId === id);
+    const next = matches[index + 1] ?? matches[index - 1];
+    setHighlightedId(next?.sessionId ?? null);
+    onCloseSession(id, anchorFromElement(from, 'below'));
+    requestAnimationFrame(() => {
+      const confirm = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].some((d) => !menu.current?.contains(d));
+      if (confirm) setAnchor(null);
+      else search.current?.focus();
+    });
+  };
 
   useEffect(() => {
     if (!anchor) return;
@@ -121,12 +138,16 @@ export function SessionSwitcher({ sessions, connections, groups, activeSessionId
           const groupLabel = t('Grupa: {name}', { name: groupFor(session) });
           const status = session.status === 'connected' ? t('Połączono pomyślnie') : session.status === 'connecting'
             ? t('Nawiązywanie połączenia...') : session.status === 'disconnected' ? t('Rozłączono') : t('Błąd połączenia');
-          return <button key={session.sessionId} type="button" ref={(element) => {
+          return <div key={session.sessionId} className="group relative flex items-center">
+          <button type="button" ref={(element) => {
             if (element) rows.current.set(session.sessionId, element); else rows.current.delete(session.sessionId);
           }} aria-current={active ? 'true' : undefined} onClick={() => select(session.sessionId)}
             onFocus={() => setHighlightedId(session.sessionId)}
+            onKeyDown={(event) => {
+              if (event.key === 'Delete' && onCloseSession) { event.preventDefault(); event.stopPropagation(); closeSession(session.sessionId, event.currentTarget); }
+            }}
             title={`${session.title} · ${groupLabel} · ${session.username}@${session.host}:${session.port} · ${status} · ${session.startedAt}`}
-            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-800 focus:bg-slate-800 focus:outline-hidden ${
+            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left ${onCloseSession ? 'pr-9' : ''} text-xs hover:bg-slate-800 focus:bg-slate-800 focus:outline-hidden ${
               selectedId === session.sessionId ? 'bg-slate-800' : ''} ${active ? 'text-cyan-300' : 'text-slate-200'}`}>
             {session.protocol === 'ssh' ? <Terminal className="h-4 w-4 shrink-0 text-emerald-400" /> : <Monitor className="h-4 w-4 shrink-0 text-blue-400" />}
             <span className="min-w-0 flex-1">
@@ -136,7 +157,16 @@ export function SessionSwitcher({ sessions, connections, groups, activeSessionId
             </span>
             <span title={status} aria-label={status} className={`h-2 w-2 shrink-0 rounded-full ${session.status === 'connected' ? 'bg-emerald-400' : session.status === 'connecting' ? 'bg-amber-400' : session.status === 'error' ? 'bg-red-400' : 'bg-slate-500'}`} />
             <span className="flex h-4 w-4 shrink-0 items-center justify-center">{active && <Check className="h-3.5 w-3.5" />}</span>
-          </button>;
+          </button>
+          {onCloseSession && (
+            <button type="button" aria-label={t('Zamknij połączenie {name}', { name: session.title })} title={t('Zamknij połączenie (Delete)')}
+              onClick={(event) => { event.stopPropagation(); closeSession(session.sessionId, event.currentTarget.parentElement); }}
+              className={`absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-red-500/20 hover:text-red-400 focus:opacity-100 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-cyan-500 ${
+                selectedId === session.sessionId ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+          </div>;
         })}
       </div>
     </div>, document.body)}

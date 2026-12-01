@@ -556,7 +556,7 @@ export const TabBar: React.FC<Props> = ({
         <SessionSwitcher sessions={sessions} connections={connections} groups={groups} activeSessionId={activeSessionId} onSelectSession={(id) => {
           onSelectSession(id);
           revealTab(id);
-        }} />
+        }} onCloseSession={onCloseSession} />
         {/* Layout Switcher Buttons */}
         <div className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-0.5">
           <button

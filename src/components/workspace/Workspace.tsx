@@ -586,7 +586,8 @@ export const Workspace: React.FC<Props> = ({
                   {/* Session Switcher Dropdown */}
                   <SessionSwitcher compact sessions={sessions} connections={connections} groups={groups}
                     activeSessionId={session.sessionId}
-                    onSelectSession={(id) => onUpdatePaneSlot(paneIndex, id)} />
+                    onSelectSession={(id) => onUpdatePaneSlot(paneIndex, id)}
+                    onCloseSession={onCloseSession} />
 
                   {/* Reconnect / Reload */}
                   <button

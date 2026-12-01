@@ -9,6 +9,12 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.22.0 – close connections from the open connections list, search in trusted hosts
+
+### Added
+- **Closing a connection from the open connections list:** **×** next to each session (or **Delete** on a selected row); the list stays open to close more (unless the close confirmation opens).
+- **Search in Settings → Trusted hosts:** by host, port, SSH / RDP or a part of the fingerprint.
+
 ## 1.21.0 – security fixes, more reliable FIDO2 keys (PIN protocol 2, queued logins), quick connections saved with their password, import and export fixes
 
 ### Changed

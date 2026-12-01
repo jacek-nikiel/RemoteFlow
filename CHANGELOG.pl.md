@@ -9,6 +9,12 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.22.0 – zamykanie połączeń z listy otwartych połączeń, wyszukiwanie w zaufanych hostach
+
+### Dodane
+- **Zamykanie połączenia z listy otwartych połączeń:** **×** przy każdej sesji (albo **Delete** na zaznaczonym wierszu); lista zostaje otwarta, by zamknąć kolejne (chyba że otworzy się potwierdzenie zamknięcia).
+- **Wyszukiwanie w Ustawienia → Zaufane hosty:** po hoście, porcie, SSH / RDP lub fragmencie odcisku.
+
 ## 1.21.0 – poprawki bezpieczeństwa, niezawodniejsze klucze FIDO2 (protokół PIN 2, kolejka logowań), szybkie połączenia zapisywane z hasłem, poprawki importu i eksportu
 
 ### Zmienione
