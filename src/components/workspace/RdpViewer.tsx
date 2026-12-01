@@ -7,6 +7,7 @@ import {
   enableCredssp,
   displayControl,
   colorDepth,
+  legacyGraphics,
   RdpFileTransferProvider,
 } from '@devolutions/iron-remote-desktop-rdp';
 import { noteRdpColorDepth, rdpColorDepth } from './rdp/graphicsMode';
@@ -442,7 +443,9 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
             configBuilder.withExtension(displayControl(true));
             const depth = rdpColorDepth(session.rdpSettings?.colorDepth);
             configBuilder.withExtension(colorDepth(depth));
-            noteRdpColorDepth(depth);
+            const classic = !!session.rdpSettings?.legacyGraphics;
+            if (classic) configBuilder.withExtension(legacyGraphics(true));
+            noteRdpColorDepth(depth, classic);
           } catch (extErr) {
             console.warn('[RemoteFlow RDP] Ostrzeżenie przy dodawaniu rozszerzenia:', extErr);
           }

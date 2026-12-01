@@ -77,6 +77,7 @@ export function useConnectionForm({
   const [rdpDomain, setRdpDomain] = useState('');
   const [rdpSound, setRdpSound] = useState(false);
   const [rdpClipboard, setRdpClipboard] = useState(true);
+  const [rdpLegacyGraphics, setRdpLegacyGraphics] = useState(false);
 
   // Tags & notes
   const [tagsInput, setTagsInput] = useState('');
@@ -117,6 +118,7 @@ export function useConnectionForm({
         setRdpDomain(editingConnection.rdpSettings.domain || '');
         setRdpSound(editingConnection.rdpSettings.sound);
         setRdpClipboard(editingConnection.rdpSettings.clipboard);
+        setRdpLegacyGraphics(!!editingConnection.rdpSettings.legacyGraphics);
       }
       setTagsInput(editingConnection.tags.join(', '));
       setNotes(editingConnection.notes || '');
@@ -152,6 +154,7 @@ export function useConnectionForm({
       setRdpDomain('');
       setRdpSound(false);
       setRdpClipboard(true);
+      setRdpLegacyGraphics(false);
       setTagsInput('');
       setNotes('');
       setDefaultDownloadDir('');
@@ -329,6 +332,7 @@ export function useConnectionForm({
           domain: rdpDomain.trim() || undefined,
           sound: rdpSound,
           clipboard: rdpClipboard,
+          legacyGraphics: rdpLegacyGraphics || undefined,
         } : undefined,
         tags: tagsInput.split(',').map(t => t.trim()).filter(Boolean),
         notes: notes.trim() || undefined,
@@ -429,6 +433,8 @@ export function useConnectionForm({
     rdpSound,
     setRdpSound,
     rdpClipboard,
+    rdpLegacyGraphics,
+    setRdpLegacyGraphics,
     setRdpClipboard,
     tagsInput,
     setTagsInput,

@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## Unreleased
+
+### Added
+- **Classic graphics for the embedded RDP client** (RDP settings of a connection): bitmap updates instead of the graphics pipeline (GFX) – for servers where no picture appears or the first logon hangs. The statistics panel shows which one a session uses.
+
 ## 1.22.0 – close connections from the open connections list, search in trusted hosts
 
 ### Added

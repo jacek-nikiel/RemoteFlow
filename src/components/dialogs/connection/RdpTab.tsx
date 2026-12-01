@@ -6,7 +6,7 @@ import type { ConnectionForm } from './useConnectionForm';
 /** RDP settings tab: resolution, domain, clipboard, sound. */
 export const RdpTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
   const t = useT();
-  const { rdpWidth, setRdpWidth, rdpHeight, setRdpHeight, rdpSound, setRdpSound, rdpClipboard, setRdpClipboard } = f;
+  const { rdpWidth, setRdpWidth, rdpHeight, setRdpHeight, rdpSound, setRdpSound, rdpClipboard, setRdpClipboard, rdpLegacyGraphics, setRdpLegacyGraphics } = f;
   return (
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
@@ -62,6 +62,21 @@ export const RdpTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
             />
             <span className="text-xs text-slate-300">
               {t('Przesyłanie dźwięku z pulpitu zdalnego')}
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={rdpLegacyGraphics}
+              onChange={(e) => setRdpLegacyGraphics(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-700 bg-slate-800 text-cyan-500 focus:ring-0"
+            />
+            <span className="text-xs text-slate-300">
+              {t('Klasyczna grafika (bez potoku GFX)')}
+              <span className="block text-[10px] text-slate-500">
+                {t('Wbudowany klient: dla serwerów, przy których obraz się nie pojawia albo połączenie wisi przy logowaniu. Wolniejsze przy dużych zmianach ekranu.')}
+              </span>
             </span>
           </label>
         </div>

@@ -18,6 +18,8 @@ export interface RdpSettings {
   domain?: string;
   sound: boolean;
   clipboard: boolean;
+  /** Embedded client: classic graphics instead of the graphics pipeline (GFX). */
+  legacyGraphics?: boolean;
 }
 
 export interface Credential {

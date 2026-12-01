@@ -34,6 +34,9 @@ pub struct RdpSettings {
     pub domain: Option<String>,
     pub sound: bool,
     pub clipboard: bool,
+    /// Embedded client: classic bitmap graphics instead of the graphics pipeline (RDPEGFX)
+    #[serde(rename = "legacyGraphics", default, skip_serializing_if = "Option::is_none")]
+    pub legacy_graphics: Option<bool>,
 }
 
 impl Default for RdpSettings {
@@ -45,6 +48,7 @@ impl Default for RdpSettings {
             domain: None,
             sound: false,
             clipboard: true,
+            legacy_graphics: None,
         }
     }
 }

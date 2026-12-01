@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { api } from '../../services/api';
 import { APP_VERSION } from '../../version';
 import { getRdpDisplayInfo } from './rdp/layout';
-import { activeRdpColorDepth } from './rdp/graphicsMode';
+import { activeRdpClassicGraphics, activeRdpColorDepth } from './rdp/graphicsMode';
 import { RdpBurst, RdpStatsSnapshot, resetRdpStats, setRdpStatsEnabled, takeRdpStats } from '../../utils/rdpStats';
 
 const f1 = (n: number) => n.toFixed(1);
@@ -59,7 +59,7 @@ export const RdpStatsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     ? [
         [t('Silnik'), `${s.engine}, ${s.canvas}`],
         [t('Obraz'), displayText],
-        [t('Grafika'), activeRdpColorDepth() ? t('potok graficzny (GFX), {depth} bit', { depth: activeRdpColorDepth() }) : '–'],
+        [t('Grafika'), activeRdpColorDepth() ? (activeRdpClassicGraphics() ? t('klasyczna (bez GFX), {depth} bit', { depth: activeRdpColorDepth() }) : t('potok graficzny (GFX), {depth} bit', { depth: activeRdpColorDepth() })) : '–'],
         [t('Dane z serwera'), t('{mb} MB/s ({n} wiad./s)', { mb: f1(s.mbps), n: f0(s.msgs) })],
         [t('Aktualizacje ekranu'), t('{n} regionów/s, {mpx} Mpx/s', { n: f0(s.regions), mpx: f1(s.mpx) })],
         ...(s.engine.startsWith('WebKit') ? [[t('Klatki wyświetlone'), `${f0(s.frames)}/s`] as [string, string]] : []),

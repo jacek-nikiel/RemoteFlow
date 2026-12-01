@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## Niewydane (trafi do kolejnej wersji)
+
+### Dodane
+- **Klasyczna grafika we wbudowanym kliencie RDP** (ustawienia RDP połączenia): aktualizacje bitmapowe zamiast potoku graficznego (GFX) – dla serwerów, przy których obraz się nie pojawia albo pierwsze logowanie wisi. Panel statystyk pokazuje, której używa sesja.
+
 ## 1.22.0 – zamykanie połączeń z listy otwartych połączeń, wyszukiwanie w zaufanych hostach
 
 ### Dodane
