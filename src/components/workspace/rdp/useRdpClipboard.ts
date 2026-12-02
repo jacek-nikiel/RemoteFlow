@@ -4,7 +4,7 @@
  * downloaded or put on the local clipboard, and the focus-triggered clipboard sync. Moved out of
  * RdpViewer.tsx as is; the viewer wires the returned callbacks and refs into the IronRDP session.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Backend, DroppedFile, FileInfo, RdpFileTransferProvider } from '@devolutions/iron-remote-desktop-rdp';
 import { SessionInfo } from '../../../types';
 import { api } from '../../../services/api';
@@ -20,9 +20,11 @@ interface Params {
   rdpWasmSessionRef: React.MutableRefObject<any>;
   fileTransferProviderRef: React.MutableRefObject<RdpFileTransferProvider | null>;
   focusRdpCanvas: () => void;
+  /** The session is connected – nothing is read from the local clipboard before. */
+  isConnected: boolean;
 }
 
-export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef }: Params) {
+export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef, isConnected }: Params) {
   const t = useT();
   const lastSyncedTextRef = useRef<string>('');
   const lastSyncedFilesKeyRef = useRef<string>('');
@@ -30,6 +32,10 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   const stagedDroppedFilesRef = useRef<DroppedFile[]>([]);
   // Throttling of focus-triggered clipboard sync (each sync may reach the OS clipboard)
   const clipboardSyncInFlightRef = useRef<boolean>(false);
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  // Each staging of local files gets a number; a newer one (another copy) stops an older one
+  const stagingGenerationRef = useRef(0);
   // "Clipboard" in the connection's RDP settings: when off, nothing is exchanged with the remote
   // clipboard (text or files) in either direction.
   const clipboardAllowed = session.rdpSettings?.clipboard !== false;
@@ -166,15 +172,23 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
     }
   }, [focusRdpCanvas, showToast]);
 
-  // Read local paths (files or entire folders recursively) via Rust and stage them into Windows RDP Clipboard + ~/RemoteFlow_Shared
-  const stageLocalPathsToRdpClipboard = useCallback(async (localPaths: string[]) => {
-    if (!localPaths || localPaths.length === 0) return;
+  // Files and folders copied locally → the remote clipboard. Their content is read in the
+  // background after the session is connected, file by file with progress in the toolbar (the
+  // embedded client needs it in memory to answer Windows' paste requests). Returns false when
+  // nothing was staged (session not ready, cancelled by a newer copy, error).
+  const stageLocalPathsToRdpClipboard = useCallback(async (localPaths: string[]): Promise<boolean> => {
+    if (!localPaths || localPaths.length === 0) return false;
+    if (!fileTransferProviderRef.current || !isConnectedRef.current) return false;
+    const generation = ++stagingGenerationRef.current;
+    const current = () => generation === stagingGenerationRef.current;
     setIsSavingFiles(true);
+    let showProgress = false;
     try {
       const { entries, skippedLarge, truncated } = await api.readLocalPathsForRdpClipboard(localPaths);
+      if (!current()) return false;
       if (entries.length === 0) {
         showToast(t('Nie znaleziono plików do przesłania'));
-        return;
+        return false;
       }
       if (skippedLarge > 0 || truncated) {
         showToast(
@@ -188,8 +202,10 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
         );
       }
 
-      // Content read as raw bytes (it came as Base64 in JSON before: ~2.7x the size and a
-      // character-by-character conversion on the UI thread)
+      const total = entries.reduce((sum, e) => sum + (e.isDirectory ? 0 : e.size || 0), 0);
+      let done = 0;
+      showProgress = total > 2 * 1024 * 1024;
+      // Content read as raw bytes, one file at a time; the page stays responsive in between
       const droppedFiles: DroppedFile[] = [];
       for (const ent of entries) {
         if (ent.isDirectory || !ent.localPath) {
@@ -203,7 +219,12 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
           });
           continue;
         }
+        if (showProgress) {
+          setUploadProgressText(t('Przygotowywanie plików do schowka RDP: {done} / {total}', { done: formatBytes(done), total: formatBytes(total) }));
+        }
         const bytes = await api.readLocalFileBytes(ent.localPath);
+        if (!current() || !isConnectedRef.current) return false;
+        done += bytes.byteLength;
         const fileObj = new window.File([bytes], ent.name, {
           lastModified: ent.lastModified || Date.now(),
         });
@@ -215,17 +236,24 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
           path: ent.path || undefined,
           isDirectory: false,
         });
+        await new Promise((resolve) => setTimeout(resolve, 0));
       }
+      if (!current()) return false;
 
       await stageDroppedFilesToRdpClipboard(droppedFiles);
       setIsLocalBrowserOpen(false);
+      return true;
     } catch (err: any) {
       console.error('[RemoteFlow RDP] Błąd odczytu ścieżek lokalnych:', err);
       showToast(t('Błąd odczytu plików: {p0}', { p0: err?.message || err }));
+      return false;
     } finally {
-      setIsSavingFiles(false);
+      if (current()) {
+        setIsSavingFiles(false);
+        if (showProgress) setUploadProgressText(null);
+      }
     }
-  }, [stageDroppedFilesToRdpClipboard, showToast]);
+  }, [stageDroppedFilesToRdpClipboard, showToast, fileTransferProviderRef]);
 
   // Download files copied in Windows (Ctrl+C in Windows Explorer) to local shared/download folder (same as SSH & SFTP)
   const handleDownloadRemoteFiles = async () => {
@@ -349,6 +377,8 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   // Synchronize local Linux clipboard -> Remote Windows session
   const syncLocalClipboardToRemote = useCallback(async (force = false) => {
     if (!clipboardAllowedRef.current) return;
+    // Before the session is up nothing is read (it would only delay the connection)
+    if (!isConnectedRef.current || !fileTransferProviderRef.current) return;
     if (!force) {
       if (clipboardSyncInFlightRef.current) {
         // A sync is running – run once more afterwards so a copy made meanwhile is not missed.
@@ -376,8 +406,10 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
       if (clipFiles.length > 0) {
         const filesKey = clipFiles.join('|');
         if (force || localChanged || filesKey !== lastSyncedFilesKeyRef.current) {
-          lastSyncedFilesKeyRef.current = filesKey;
-          await stageLocalPathsToRdpClipboard(clipFiles);
+          // Remembered only when staged – a failed / cancelled staging is tried again next time
+          if (await stageLocalPathsToRdpClipboard(clipFiles)) {
+            lastSyncedFilesKeyRef.current = filesKey;
+          }
           // the local clipboard holds no text now – a later copy of any text must be sent
           lastSyncedTextRef.current = '';
         }
@@ -407,6 +439,17 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   }, [handleSendCustomTextToRemote, stageLocalPathsToRdpClipboard]);
   const syncLocalClipboardToRemoteRef = useRef(syncLocalClipboardToRemote);
   syncLocalClipboardToRemoteRef.current = syncLocalClipboardToRemote;
+
+  // Once connected: what was copied before (text or files) goes to the remote clipboard; on a
+  // disconnect a staging in progress stops
+  useEffect(() => {
+    if (!isConnected) {
+      stagingGenerationRef.current++;
+      return;
+    }
+    const timer = window.setTimeout(() => syncLocalClipboardToRemoteRef.current(false), 400);
+    return () => window.clearTimeout(timer);
+  }, [isConnected]);
 
   // ---------------------------------------------------------------------------------------------
   // Remote -> local FILE clipboard (Windows host only)

@@ -123,7 +123,7 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
     syncLocalClipboardToRemote,
     markOwnLocalClipboardWriteRef,
     stageRemoteFilesToLocalClipboardRef,
-  } = useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef });
+  } = useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef, isConnected: status === 'connected' });
 
   // Resolution always starts in "Auto" mode (fit to the tab); a fixed preset can still be chosen manually.
   const [selectedResolution, setSelectedResolution] = useState<string>('auto');

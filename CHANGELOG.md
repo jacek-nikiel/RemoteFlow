@@ -14,6 +14,9 @@ release notes, and the in-app update notice shows the one in the interface langu
 ### Added
 - **Classic graphics for the embedded RDP client** (RDP settings of a connection): bitmap updates instead of the graphics pipeline (GFX) – for servers where no picture appears or the first logon hangs. The statistics panel shows which one a session uses.
 
+### Fixed
+- **Copied files no longer delay an RDP connection:** files copied on the computer go to the embedded RDP client's clipboard only after the session connects, in the background (progress in the toolbar for larger sets); a newer copy or a disconnect cancels the preparation. They are no longer also copied to the RemoteFlow_Shared folder.
+
 ## 1.22.0 – close connections from the open connections list, search in trusted hosts
 
 ### Added

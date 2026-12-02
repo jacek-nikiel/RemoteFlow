@@ -14,6 +14,9 @@ wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 ### Dodane
 - **Klasyczna grafika we wbudowanym kliencie RDP** (ustawienia RDP połączenia): aktualizacje bitmapowe zamiast potoku graficznego (GFX) – dla serwerów, przy których obraz się nie pojawia albo pierwsze logowanie wisi. Panel statystyk pokazuje, której używa sesja.
 
+### Poprawione
+- **Skopiowane pliki nie opóźniają już połączenia RDP:** pliki skopiowane na komputerze trafiają do schowka wbudowanego klienta RDP dopiero po połączeniu sesji, w tle (przy większych zestawach z postępem na pasku narzędzi); nowsze kopiowanie albo rozłączenie przerywa przygotowanie. Nie są już dodatkowo kopiowane do folderu RemoteFlow_Shared.
+
 ## 1.22.0 – zamykanie połączeń z listy otwartych połączeń, wyszukiwanie w zaufanych hostach
 
 ### Dodane

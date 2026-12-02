@@ -246,7 +246,6 @@ const MAX_CLIPBOARD_FILE: u64 = 1024 * 1024 * 1024;
 fn collect_rdp_clipboard_entries(
     local: &std::path::Path,
     rel_parent_win: Option<String>,
-    shared_target_dir: &std::path::Path,
     out: &mut RdpClipboardRead,
     depth: u32,
     access: &localfs::LocalAccess,
@@ -287,10 +286,10 @@ fn collect_rdp_clipboard_entries(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    let shared_dest = shared_target_dir.join(&name);
-
+    // Only the list is made here; the embedded client reads each file's content when it stages
+    // the clipboard (nothing is copied anywhere – an earlier copy into the shared folder doubled
+    // the data on disk and delayed every paste)
     if sym_meta.is_dir() {
-        let _ = std::fs::create_dir_all(&shared_dest);
         out.entries.push(RdpClipboardFileEntry {
             name: name.clone(),
             path: rel_parent_win.clone(),
@@ -310,7 +309,6 @@ fn collect_rdp_clipboard_entries(
                 collect_rdp_clipboard_entries(
                     &entry.path(),
                     next_parent.clone(),
-                    &shared_dest,
                     out,
                     depth + 1,
                     access,
@@ -322,8 +320,6 @@ fn collect_rdp_clipboard_entries(
             out.skipped_large += 1;
             return Ok(());
         }
-        // Copy for the FreeRDP drive (\\tsclient\RemoteFlow) – streamed, not read into memory
-        let _ = std::fs::copy(local, &shared_dest);
         out.entries.push(RdpClipboardFileEntry {
             name,
             path: rel_parent_win,
@@ -367,7 +363,6 @@ pub async fn read_local_paths_for_rdp_clipboard(
     for p in &local_paths {
         access.check(p)?;
     }
-    let shared_dir = shared_exchange_dir()?;
     tokio::task::spawn_blocking(move || {
         let home_dir = dirs::home_dir()
             .map(|h| h.to_string_lossy().trim_end_matches('/').to_string())
@@ -387,7 +382,7 @@ pub async fn read_local_paths_for_rdp_clipboard(
             }
             let p = std::path::Path::new(&lp);
             if p.exists() {
-                collect_rdp_clipboard_entries(p, None, &shared_dir, &mut result, 0, &access)?;
+                collect_rdp_clipboard_entries(p, None, &mut result, 0, &access)?;
             }
         }
         Ok(result)

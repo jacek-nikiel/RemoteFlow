@@ -1129,5 +1129,6 @@
   "Brak pasujących serwerów.": "No matching servers.",
   "Klasyczna grafika (bez potoku GFX)": "Classic graphics (no GFX pipeline)",
   "Wbudowany klient: dla serwerów, przy których obraz się nie pojawia albo połączenie wisi przy logowaniu. Wolniejsze przy dużych zmianach ekranu.": "Embedded client: for servers where no picture appears or the connection hangs at logon. Slower when large parts of the screen change.",
-  "klasyczna (bez GFX), {depth} bit": "classic (no GFX), {depth}-bit"
+  "klasyczna (bez GFX), {depth} bit": "classic (no GFX), {depth}-bit",
+  "Przygotowywanie plików do schowka RDP: {done} / {total}": "Preparing files for the RDP clipboard: {done} / {total}"
 }
