@@ -150,9 +150,9 @@ impl Drop for TempKeyFile {
 }
 
 /// Public-key authentication with a key held in memory.
-/// On Unix the `ssh2` crate exposes this (OpenSSL backend). On Windows (WinCNG backend) the
-/// crate hides the method behind its OpenSSL features, although libssh2 itself supports it
-/// (WinCNG + crypt32), so the libssh2 function is called directly.
+/// On Unix the `ssh2` crate exposes this. On Windows the libssh2 function is called directly
+/// (written when libssh2 used WinCNG there, where the crate hid the method; now OpenSSL is used
+/// on every platform and both ways reach the same libssh2 call).
 pub(crate) fn pubkey_from_memory(sess: &ssh2::Session, username: &str, public_key: Option<&str>, key: &str, passphrase: Option<&str>) -> bool {
     #[cfg(not(windows))]
     {

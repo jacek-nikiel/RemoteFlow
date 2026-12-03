@@ -9,12 +9,13 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
-## Unreleased
+## 1.23.0 – SSH from Windows to OpenSSH 10 servers (Ubuntu 26.04), copied files no longer delay RDP connections, classic RDP graphics
 
 ### Added
 - **Classic graphics for the embedded RDP client** (RDP settings of a connection): bitmap updates instead of the graphics pipeline (GFX) – for servers where no picture appears or the first logon hangs. The statistics panel shows which one a session uses.
 
 ### Fixed
+- **SSH on Windows to servers with only modern key exchange** (OpenSSH 10, e.g. Ubuntu 26.04): "Unable to exchange encryption keys". The Windows build now uses OpenSSL in the SSH library instead of Windows CNG, adding curve25519, ECDH (nistp256/384/521) and Ed25519 host keys. Building on Windows now needs Strawberry Perl.
 - **Copied files no longer delay an RDP connection:** files copied on the computer go to the embedded RDP client's clipboard only after the session connects, in the background (progress in the toolbar for larger sets); a newer copy or a disconnect cancels the preparation. They are no longer also copied to the RemoteFlow_Shared folder.
 
 ## 1.22.0 – close connections from the open connections list, search in trusted hosts

@@ -9,12 +9,13 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
-## Niewydane (trafi do kolejnej wersji)
+## 1.23.0 – SSH z Windows do serwerów z OpenSSH 10 (Ubuntu 26.04), skopiowane pliki nie opóźniają połączeń RDP, klasyczna grafika RDP
 
 ### Dodane
 - **Klasyczna grafika we wbudowanym kliencie RDP** (ustawienia RDP połączenia): aktualizacje bitmapowe zamiast potoku graficznego (GFX) – dla serwerów, przy których obraz się nie pojawia albo pierwsze logowanie wisi. Panel statystyk pokazuje, której używa sesja.
 
 ### Poprawione
+- **SSH w Windows do serwerów z samą nowoczesną wymianą kluczy** (OpenSSH 10, np. Ubuntu 26.04): „Unable to exchange encryption keys”. Wersja dla Windows używa teraz w bibliotece SSH OpenSSL zamiast Windows CNG, co dodaje curve25519, ECDH (nistp256/384/521) i klucze hosta Ed25519. Kompilacja w Windows wymaga teraz Strawberry Perl.
 - **Skopiowane pliki nie opóźniają już połączenia RDP:** pliki skopiowane na komputerze trafiają do schowka wbudowanego klienta RDP dopiero po połączeniu sesji, w tle (przy większych zestawach z postępem na pasku narzędzi); nowsze kopiowanie albo rozłączenie przerywa przygotowanie. Nie są już dodatkowo kopiowane do folderu RemoteFlow_Shared.
 
 ## 1.22.0 – zamykanie połączeń z listy otwartych połączeń, wyszukiwanie w zaufanych hostach

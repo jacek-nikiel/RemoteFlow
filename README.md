@@ -98,7 +98,7 @@ Linux: if the window flickers, stays blank or the console shows `DRM_IOCTL_MODE_
 ### Requirements
 - [Node.js](https://nodejs.org/) **20.19+ or 22.12+** (required by Vite 8)
 - [Rust](https://rustup.rs/) (stable, edition 2024 support)
-- Windows: Visual Studio C++ Build Tools (offered by the Rust installer)
+- Windows: Visual Studio C++ Build Tools (offered by the Rust installer) and [Strawberry Perl](https://strawberryperl.com/) (`winget install StrawberryPerl.StrawberryPerl`) – OpenSSL for the SSH library is built from source; the Perl shipped with Git for Windows does not work
 - Linux (Debian/Ubuntu):
   ```bash
   sudo apt install build-essential pkg-config file patchelf libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev

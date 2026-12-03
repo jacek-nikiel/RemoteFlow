@@ -1,8 +1,9 @@
 //! Public-key login with keys in the OpenSSH format ("-----BEGIN OPENSSH PRIVATE KEY-----"),
 //! decrypted and used in Rust instead of libssh2.
 //!
-//! On Windows libssh2 is built with WinCNG (Windows CNG), which reads only RSA keys in the old
-//! PEM format and has no Ed25519 or ECDSA. The OpenSSH format is the default of every current
+//! Written when libssh2 on Windows was built with WinCNG (Windows CNG), which reads only RSA keys
+//! in the old PEM format and has no Ed25519 or ECDSA (now OpenSSL is used there too; decoding in
+//! Rust is kept – it also reports a wrong passphrase clearly). The OpenSSH format is the default of every current
 //! `ssh-keygen` (Windows included), so such keys could not be used at all. Here the key is parsed
 //! and decrypted (bcrypt-pbkdf + AES) in memory, then:
 //! - RSA: handed to libssh2 as an unencrypted PKCS#1 key in memory (WinCNG supports that and

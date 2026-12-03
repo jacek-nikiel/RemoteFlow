@@ -1,6 +1,6 @@
 [package]
 name = "remoteflow"
-version = "1.22.0"
+version = "1.23.0"
 description = "Cross-platform SSH, SFTP and RDP connection manager with an encrypted vault"
 authors = ["Jacek Nikiel"]
 license = "MIT"
@@ -71,6 +71,11 @@ tauri-plugin-process = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5"
+# libssh2 with OpenSSL (built from source, linked statically) instead of WinCNG: WinCNG has no
+# curve25519 / ECDH key exchange and no Ed25519, so servers that offer only those (OpenSSH 10,
+# e.g. Ubuntu 26.04, dropped finite-field Diffie-Hellman from its defaults) were unreachable.
+# Building needs Perl (Strawberry Perl; the Perl shipped with Git for Windows does not work).
+ssh2 = { version = "0.9", features = ["openssl-on-win32", "vendored-openssl"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Local files deleted in the SFTP window go to the freedesktop trash (on Windows the Recycle Bin is
