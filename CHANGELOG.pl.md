@@ -9,6 +9,14 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.23.1 – bez fałszywych ostrzeżeń MITM po 1.23.0, sejf z innej wersji się otwiera
+
+### Poprawione
+- **„Plik sejfu został zmodyfikowany poza aplikacją” po otwarciu inną wersją:** sejf zapisany przez nowszą wersję (np. z opcją klasycznej grafiki RDP z 1.23.0) był odrzucany przez starszą, bo nieznane jej pola wypadały z kontroli integralności. Kontrola obejmuje teraz także odczytany tekst, więc sejfy z nowszych wersji się otwierają (od tej wersji). Nieznane pola są pomijane przy zapisie.
+- **„Zaakceptuj zmiany” dla sejfu zmodyfikowanego poza aplikacją** nic nie dawało w obecnym formacie sejfu: sejf otwiera się teraz, jeśli jego zaszyfrowana część nadal daje się odszyfrować Master Password; jak dotąd PIN, automatyczna blokada i zaufane hosty są resetowane.
+- **Fałszywe ostrzeżenie „MOŻLIWY ATAK MITM” po 1.23.0 w Windows:** serwery mają kilka kluczy hosta (RSA, ECDSA, Ed25519). Z OpenSSL serwer przedstawiał inny (np. Ed25519 zamiast RSA, jedynego typu poprzedniej wersji dla Windows) niż zapamiętany. Zaufany host zapamiętuje teraz typ klucza („ssh-rsa SHA256:…”), a serwer jest proszony najpierw o ten typ. Przy starszych wpisach bez typu program odnajduje zapamiętany klucz wśród pozostałych kluczy serwera i uzupełnia wpis. Połączenie jest odrzucane jak dotąd tylko wtedy, gdy żaden klucz serwera nie pasuje.
+- Ostrzeżenie o niezgodnym kluczu hosta lub certyfikacie jest też wyświetlane po angielsku.
+
 ## 1.23.0 – SSH z Windows do serwerów z OpenSSH 10 (Ubuntu 26.04), skopiowane pliki nie opóźniają połączeń RDP, klasyczna grafika RDP
 
 ### Dodane

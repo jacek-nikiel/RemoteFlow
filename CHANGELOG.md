@@ -9,6 +9,14 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.23.1 – no false MITM warnings after 1.23.0, vaults from other versions open
+
+### Fixed
+- **"The vault file was modified outside the application" after opening a different version:** a vault saved by a newer version (e.g. with the classic RDP graphics option from 1.23.0) was rejected by an older one, because fields it did not know were left out of the integrity check. The check now also covers the text as read, so vaults from newer versions open (from this version on). Fields unknown to this version are dropped when it saves.
+- **"Accept changes" for a vault modified outside the application** did nothing in the current vault format: the vault now opens if its encrypted part still decrypts with the Master Password; as before, the PIN, automatic lock and trusted hosts are reset.
+- **False "POSSIBLE MITM ATTACK" warning after 1.23.0 on Windows:** servers have several host keys (RSA, ECDSA, Ed25519). With OpenSSL the server offered a different one (e.g. Ed25519 instead of RSA, the only type the previous Windows build had) than the one remembered. A trusted host now keeps the key type ("ssh-rsa SHA256:…") and the server is asked for that type first. For older entries without the type, the program finds the remembered key among the server's other keys and completes the entry. A connection is refused as before only if none of the server's keys matches.
+- The host-key and certificate mismatch warning is also shown in English.
+
 ## 1.23.0 – SSH from Windows to OpenSSH 10 servers (Ubuntu 26.04), copied files no longer delay RDP connections, classic RDP graphics
 
 ### Added

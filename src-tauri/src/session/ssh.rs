@@ -6,7 +6,8 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
-/// Checks a server fingerprint ("SHA256:...") against the trusted-hosts store.
+/// Checks a server identity against the trusted-hosts store: "SHA256:…" (RDP certificate) or
+/// "<key type> SHA256:…" (SSH host key).
 #[derive(Clone)]
 pub struct HostKeyVerifier(pub Arc<dyn Fn(&str) -> Result<HostTrust, String> + Send + Sync>);
 
@@ -207,8 +208,54 @@ const HANDSHAKE_TIMEOUT_MS: u32 = 20_000;
 #[cfg(test)]
 const HANDSHAKE_TIMEOUT_MS: u32 = 1_500;
 
-pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, String> {
-    validate_auth(config)?;
+/// Host key type name as kept with a trusted host ("ssh-ed25519 SHA256:…").
+fn host_key_type_name(t: ssh2::HostKeyType) -> Option<&'static str> {
+    Some(match t {
+        ssh2::HostKeyType::Rsa => "ssh-rsa",
+        ssh2::HostKeyType::Dss => "ssh-dss",
+        ssh2::HostKeyType::Ecdsa256 => "ecdsa-sha2-nistp256",
+        ssh2::HostKeyType::Ecdsa384 => "ecdsa-sha2-nistp384",
+        ssh2::HostKeyType::Ecdsa521 => "ecdsa-sha2-nistp521",
+        ssh2::HostKeyType::Ed25519 => "ssh-ed25519",
+        _ => return None,
+    })
+}
+
+/// Host key algorithms that produce a key of the given type.
+fn host_key_algorithms(key_type: &str) -> &'static [&'static str] {
+    match key_type {
+        "ssh-rsa" => &["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"],
+        "ssh-dss" => &["ssh-dss"],
+        "ecdsa-sha2-nistp256" => &["ecdsa-sha2-nistp256"],
+        "ecdsa-sha2-nistp384" => &["ecdsa-sha2-nistp384"],
+        "ecdsa-sha2-nistp521" => &["ecdsa-sha2-nistp521"],
+        "ssh-ed25519" => &["ssh-ed25519"],
+        _ => &[],
+    }
+}
+
+/// Host key preference: the algorithms of `first` (when supported), then the rest in libssh2's
+/// order. The server takes the first algorithm of the client's list it also has, so a server with
+/// several host keys keeps presenting the one remembered for it.
+fn host_key_preference(supported: &[String], first: &str) -> String {
+    let first = host_key_algorithms(first);
+    let mut list: Vec<&str> = first.iter().copied().filter(|a| supported.iter().any(|s| s == a)).collect();
+    list.extend(supported.iter().map(String::as_str).filter(|a| !first.contains(a)));
+    list.join(",")
+}
+
+/// Fingerprint ("SHA256:…") and key type of the host key the server presented.
+fn presented_host_key(sess: &ssh2::Session) -> Result<(String, Option<&'static str>), String> {
+    let digest = sess
+        .host_key_hash(ssh2::HashType::Sha256)
+        .ok_or_else(|| tr!("Serwer SSH nie przedstawił klucza hosta", "The SSH server did not present a host key").to_string())?;
+    let key_type = sess.host_key().and_then(|(_, t)| host_key_type_name(t));
+    Ok((fingerprint_from_digest(digest), key_type))
+}
+
+/// Connects (directly or through the jump host) and runs the SSH handshake. `host_key_first`:
+/// host key type to ask the server for first; `host_key_only`: the only host key type accepted.
+fn open_session(config: &SshConnectionConfig, host_key_first: Option<&str>, host_key_only: Option<&str>) -> Result<ssh2::Session, String> {
     // Host and port go to the resolver separately – "host:port" broke IPv6 literals (::1 -> "::1:22")
     let host = crate::session::bare_host(&config.host);
     let addr_str = crate::session::host_port(&config.host, config.port);
@@ -248,6 +295,13 @@ pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, St
     // Covers the handshake, the host key check and authentication; callers set their own
     // timeout (or non-blocking mode) for the rest of the session.
     sess.set_timeout(HANDSHAKE_TIMEOUT_MS);
+    if let Some(only) = host_key_only {
+        sess.method_pref(ssh2::MethodType::HostKey, &host_key_algorithms(only).join(","))
+            .map_err(|e| tr!("Błąd inicjalizacji biblioteki SSH: {}", "SSH library initialisation error: {}", e))?;
+    } else if let Some(first) = host_key_first {
+        let supported: Vec<String> = sess.supported_algs(ssh2::MethodType::HostKey).map(|v| v.into_iter().map(str::to_string).collect()).unwrap_or_default();
+        let _ = sess.method_pref(ssh2::MethodType::HostKey, &host_key_preference(&supported, first));
+    }
     if let Err(e) = sess.handshake() {
         let mut msg = tr!("Błąd negocjacji SSH (Handshake): {}", "SSH handshake error: {}", e);
         // KEX failure: no common algorithm – say which ones the server offers (see ssh_algos.rs)
@@ -262,14 +316,46 @@ pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, St
         }
         return Err(msg);
     }
+    Ok(sess)
+}
+
+pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, String> {
+    validate_auth(config)?;
+    let addr_str = crate::session::host_port(&config.host, config.port);
+    // The server is asked first for the key type remembered for it (servers have several host
+    // keys – RSA, ECDSA, Ed25519 – and present the one matching the client's preference)
+    let stored = crate::vault::known_hosts::stored_ssh_key(&config.host, config.port);
+    let mut sess = open_session(config, stored.as_ref().and_then(|s| s.key_type.as_deref()), None)?;
+    let (mut fingerprint, mut key_type) = presented_host_key(&sess)?;
+
+    // Entry saved before key types were kept (or by a build with fewer algorithms, e.g. WinCNG
+    // on Windows that had only RSA): a different fingerprint may just be another host key of the
+    // same server. Each other key type is tried; the server proves it holds the remembered key
+    // in the key exchange, so a match identifies it as safely as before.
+    if let Some(st) = stored.as_ref().filter(|s| s.key_type.is_none() && s.fingerprint != fingerprint) {
+        for other in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"] {
+            if Some(other) == key_type {
+                continue;
+            }
+            let Ok(alt) = open_session(config, None, Some(other)) else { continue };
+            if let Ok((fp, kt)) = presented_host_key(&alt) {
+                if fp == st.fingerprint {
+                    sess = alt;
+                    fingerprint = fp;
+                    key_type = kt;
+                    break;
+                }
+            }
+        }
+    }
 
     // Host key verification (TOFU) – must happen before any authentication attempt,
     // otherwise a man-in-the-middle would receive the password.
-    let digest = sess
-        .host_key_hash(ssh2::HashType::Sha256)
-        .ok_or_else(|| tr!("Serwer SSH nie przedstawił klucza hosta", "The SSH server did not present a host key").to_string())?;
-    let fingerprint = fingerprint_from_digest(digest);
-    (config.host_key_verifier.0)(&fingerprint)?;
+    let presented = match key_type {
+        Some(t) => format!("{t} {fingerprint}"),
+        None => fingerprint,
+    };
+    (config.host_key_verifier.0)(&presented)?;
     // Abandoned by the login time limit: no credentials are sent any more
     if crate::session::agent::aborted() {
         return Err(tr!("Logowanie przerwane (limit czasu).", "Login abandoned (time limit).").to_string());
@@ -793,6 +879,41 @@ mod worker_e2e {
         }
     }
 
+    /// A server with several host keys keeps being identified by the remembered one: an older
+    /// entry without a key type is found among the server's keys and the type is then asked for
+    /// first. Needs the local sshd (RSA and Ed25519 host keys) – `cargo test --lib remembered_host_key -- --ignored`.
+    #[test]
+    #[ignore]
+    fn remembered_host_key_type_is_used() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let mut c = cfg("Test-Pass-123");
+        let s2 = seen.clone();
+        c.host_key_verifier = HostKeyVerifier(Arc::new(move |p| {
+            s2.lock().unwrap().push(p.to_string());
+            Ok(HostTrust::Known)
+        }));
+        // Fingerprint of the server's RSA key, remembered the old way (no type)
+        let rsa = open_session(&c, None, Some("ssh-rsa")).unwrap();
+        let (rsa_fp, t) = presented_host_key(&rsa).unwrap();
+        assert_eq!(t, Some("ssh-rsa"));
+        // Without a remembered key the server presents another key (the scenario being tested)
+        let default = open_session(&c, None, None).unwrap();
+        assert_ne!(presented_host_key(&default).unwrap().0, rsa_fp);
+        let mut hosts = std::collections::BTreeMap::new();
+        hosts.insert(crate::vault::known_hosts::host_id("ssh", "127.0.0.1", 2222), rsa_fp.clone());
+        crate::vault::known_hosts::remember_verified(&hosts);
+        ssh_connect_raw(&c).unwrap();
+        assert_eq!(seen.lock().unwrap().last().unwrap(), &format!("ssh-rsa {rsa_fp}"));
+        // Typed entry: RSA asked for first, no extra connections needed
+        hosts.insert(crate::vault::known_hosts::host_id("ssh", "127.0.0.1", 2222), format!("ssh-rsa {rsa_fp}"));
+        crate::vault::known_hosts::remember_verified(&hosts);
+        let first = open_session(&c, Some("ssh-rsa"), None).unwrap();
+        assert_eq!(presented_host_key(&first).unwrap().0, rsa_fp);
+        ssh_connect_raw(&c).unwrap();
+        assert_eq!(seen.lock().unwrap().last().unwrap(), &format!("ssh-rsa {rsa_fp}"));
+        crate::vault::known_hosts::forget_verified();
+    }
+
     fn start(password: &str) -> (std::sync::mpsc::Sender<SshWorkerCommand>, Arc<Mutex<String>>, Arc<Mutex<Vec<String>>>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let out = Arc::new(Mutex::new(String::new()));
@@ -1032,5 +1153,17 @@ mod agent_sk_tests {
         };
         let sess = crate::session::ssh::ssh_connect_raw(&cfg).unwrap();
         assert!(sess.authenticated());
+    }
+}
+
+#[cfg(test)]
+mod host_key_preference_tests {
+    #[test]
+    fn remembered_key_type_goes_first() {
+        let supported: Vec<String> = ["ssh-ed25519", "ecdsa-sha2-nistp256", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(super::host_key_preference(&supported, "ssh-rsa"), "rsa-sha2-512,rsa-sha2-256,ssh-rsa,ssh-ed25519,ecdsa-sha2-nistp256");
+        assert_eq!(super::host_key_preference(&supported, "ecdsa-sha2-nistp256"), "ecdsa-sha2-nistp256,ssh-ed25519,rsa-sha2-512,rsa-sha2-256,ssh-rsa");
+        // Not supported by this build: the order stays as it is
+        assert_eq!(super::host_key_preference(&supported, "ecdsa-sha2-nistp521"), supported.join(","));
     }
 }

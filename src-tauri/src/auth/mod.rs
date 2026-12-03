@@ -319,6 +319,7 @@ pub(crate) fn vault_init_impl(master_password: &str, state: &AuthState) -> Resul
         credentials: Vec::new(),
         mac: None,
         encrypted_data: None,
+        source: None,
     };
 
     {
@@ -369,12 +370,21 @@ pub(crate) fn vault_unlock_master_impl(master_password: &str, accept_modified: O
         if canary.as_slice() == CANARY_PHRASE_V3.as_bytes() && vault.encrypted_data.is_none() {
             return Err(integrity_error());
         }
-        let mut vault = open_vault_envelope(vault, &key)?;
+        let mut modified_outside = false;
+        let mut vault = match open_vault_envelope(vault.clone(), &key) {
+            Ok(v) => v,
+            // "Accept modified" also for v3: the encrypted part must still decrypt with the key
+            Err(e) if accept_modified == Some(true) && e.starts_with(crate::vault::storage::INTEGRITY_ERROR_CODE) => {
+                modified_outside = true;
+                crate::vault::storage::open_vault_envelope_unverified(vault, &key)?
+            }
+            Err(e) => return Err(e),
+        };
         let migrating = vault.metadata.version < 3;
         let mut dirty = migrating;
 
         if canary.as_slice() == CANARY_PHRASE_V2.as_bytes() || canary.as_slice() == CANARY_PHRASE_V3.as_bytes() {
-            if !verify_vault_mac(&vault, &key) {
+            if modified_outside || !verify_vault_mac(&vault, &key) {
                 if accept_modified != Some(true) {
                     return Err(integrity_error());
                 }
@@ -386,9 +396,13 @@ pub(crate) fn vault_unlock_master_impl(master_password: &str, accept_modified: O
                 vault.metadata.max_pin_attempts = DEFAULT_MAX_PIN_ATTEMPTS;
                 vault.metadata.known_hosts.clear();
                 warnings.push(
-                    "Zaakceptowano zmiany wprowadzone w pliku sejfu poza aplikacją. Kod PIN, automatyczną blokadę \
-                     i listę zaufanych hostów przywrócono do ustawień domyślnych. Sprawdź adresy swoich połączeń."
-                        .to_string(),
+                    tr!(
+                        "Zaakceptowano zmiany wprowadzone w pliku sejfu poza aplikacją. Kod PIN, automatyczną blokadę \
+                         i listę zaufanych hostów przywrócono do ustawień domyślnych. Sprawdź adresy swoich połączeń.",
+                        "Changes made to the vault file outside the application were accepted. The PIN, automatic lock \
+                         and trusted hosts were reset to their defaults. Check the addresses of your connections."
+                    )
+                    .to_string(),
                 );
                 dirty = true;
             }

@@ -112,11 +112,60 @@ fn mac_payload(data: &VaultData) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&copy).map_err(|e| tr!("Błąd serializacji sejfu: {}", "Vault serialisation error: {}", e))
 }
 
-pub fn verify_vault_mac(data: &VaultData, key: &[u8; 32]) -> bool {
-    match (&data.mac, mac_payload(data)) {
-        (Some(mac), Ok(payload)) => verify_mac(key, &payload, mac),
-        _ => false,
+/// The JSON text without whitespace outside strings – what `serde_json::to_vec` writes for the
+/// same document (the file is written with `to_string_pretty`, which only adds whitespace).
+fn compact_json(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut in_string, mut escaped) = (false, false);
+    for c in text.chars() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if !c.is_ascii_whitespace() {
+            out.push(c);
+        }
     }
+    out
+}
+
+/// MAC payload taken from the JSON text a vault was read from: the text with its `"mac"` member
+/// removed. Unlike [`mac_payload`] it keeps fields this version does not know (written by a newer
+/// version), which would otherwise be dropped on reading and break the check.
+fn mac_payload_from_source(source: &str, mac: &str) -> Option<Vec<u8>> {
+    let compact = compact_json(source);
+    let member = format!("\"mac\":{}", serde_json::to_string(mac).ok()?);
+    // Inside strings quotes are escaped, so the member text can only be the vault's own field
+    if compact.matches(&member).count() != 1 {
+        return None;
+    }
+    let payload = if compact.contains(&format!(",{member}")) {
+        compact.replacen(&format!(",{member}"), "", 1)
+    } else if compact.contains(&format!("{member},")) {
+        compact.replacen(&format!("{member},"), "", 1)
+    } else {
+        compact.replacen(&member, "", 1)
+    };
+    Some(payload.into_bytes())
+}
+
+pub fn verify_vault_mac(data: &VaultData, key: &[u8; 32]) -> bool {
+    let Some(mac) = &data.mac else { return false };
+    if mac_payload(data).is_ok_and(|payload| verify_mac(key, &payload, mac)) {
+        return true;
+    }
+    data.source
+        .as_ref()
+        .and_then(|src| mac_payload_from_source(&src.0, mac))
+        .is_some_and(|payload| verify_mac(key, &payload, mac))
 }
 
 fn sign_vault(data: &mut VaultData, key: &[u8; 32]) -> Result<(), String> {
@@ -235,15 +284,18 @@ pub fn load_vault() -> Result<Option<VaultData>, String> {
     }
 
     let content = fs::read_to_string(&path).map_err(|e| tr!("Błąd odczytu pliku {:?}: {}", "Error reading file {:?}: {}", path, e))?;
-    let data: VaultData =
+    let mut data: VaultData =
         serde_json::from_str(&content).map_err(|e| tr!("Błąd parsowania pliku sejfu: {}", "Vault file parse error: {}", e))?;
+    data.source = Some(crate::vault::models::SourceJson(Zeroizing::new(content)));
     Ok(Some(data))
 }
 
 pub fn integrity_error() -> String {
-    format!(
+    tr!(
         "{}: Plik sejfu został zmodyfikowany poza aplikacją (niezgodna suma kontrolna HMAC). \
          Ze względów bezpieczeństwa dane nie zostały użyte.",
+        "{}: The vault file was modified outside the application (HMAC checksum mismatch). \
+         For security reasons the data was not used.",
         INTEGRITY_ERROR_CODE
     )
 }
@@ -259,13 +311,14 @@ pub fn load_vault_verified(key: &[u8; 32]) -> Result<VaultData, String> {
 }
 
 /// Opens only authenticated v3 envelopes; legacy plaintext vaults are verified by their caller.
-/// Damaged encrypted data cannot be accepted with the legacy "accept modified" recovery option.
+/// Encrypted data that does not decrypt can never be accepted, not even with "accept modified".
 pub fn open_vault_envelope(data: VaultData, key: &[u8; 32]) -> Result<VaultData, String> {
     match data.encrypted_data.as_deref() {
         Some(ciphertext) => {
             if !verify_vault_mac(&data, key) { return Err(integrity_error()); }
             let plaintext = decrypt_string_z(key, ciphertext).map_err(|_| integrity_error())?;
-            let opened: VaultData = serde_json::from_str(&plaintext).map_err(|_| integrity_error())?;
+            let mut opened: VaultData = serde_json::from_str(&plaintext).map_err(|_| integrity_error())?;
+            opened.source = Some(crate::vault::models::SourceJson(plaintext));
             if opened.encrypted_data.is_some() || opened.metadata.version != 3 || !verify_vault_mac(&opened, key) {
                 return Err(integrity_error());
             }
@@ -274,6 +327,22 @@ pub fn open_vault_envelope(data: VaultData, key: &[u8; 32]) -> Result<VaultData,
         None if data.metadata.version >= 3 => Err(integrity_error()),
         None => Ok(data),
     }
+}
+
+/// Opens a v3 envelope WITHOUT the MAC checks – only for the user's explicit choice to accept a
+/// vault modified outside the application (the caller then resets the security settings). The
+/// encrypted part is still authenticated (AES-GCM): it must decrypt with the master key.
+pub fn open_vault_envelope_unverified(data: VaultData, key: &[u8; 32]) -> Result<VaultData, String> {
+    let Some(ciphertext) = data.encrypted_data.as_deref() else {
+        return if data.metadata.version >= 3 { Err(integrity_error()) } else { Ok(data) };
+    };
+    let plaintext = decrypt_string_z(key, ciphertext).map_err(|_| integrity_error())?;
+    let mut opened: VaultData = serde_json::from_str(&plaintext).map_err(|_| integrity_error())?;
+    if opened.encrypted_data.is_some() || opened.metadata.version != 3 {
+        return Err(integrity_error());
+    }
+    opened.source = Some(crate::vault::models::SourceJson(plaintext));
+    Ok(opened)
 }
 
 /// Verified read-modify-write of the vault under the global I/O lock.

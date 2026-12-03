@@ -322,6 +322,21 @@ pub struct VaultData {
     /// Format v3 disk envelope. Never present in the decrypted in-memory vault.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encrypted_data: Option<String>,
+    /// The JSON text this vault was read from (file or decrypted envelope). The MAC is checked
+    /// against it too, so a vault written by a newer version (fields this version does not know)
+    /// is not taken for a modified one. Never written.
+    #[serde(skip)]
+    pub source: Option<SourceJson>,
+}
+
+/// JSON text a vault was read from; wiped on drop and never printed.
+#[derive(Clone, Default)]
+pub struct SourceJson(pub zeroize::Zeroizing<String>);
+
+impl std::fmt::Debug for SourceJson {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SourceJson(…)")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

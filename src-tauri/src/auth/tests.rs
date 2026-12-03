@@ -195,7 +195,12 @@ mod lifecycle_tests {
         assert!(vault_unlock_master_impl("password123", None, &state)
             .unwrap_err()
             .contains("VAULT_INTEGRITY_FAILED"));
-        assert!(vault_unlock_master_impl("password123", Some(true), &state).is_err(), "encrypted envelopes always require integrity");
+        // Accepting works only because the encrypted part still decrypts with the key; the
+        // modified header is not taken over
+        vault_unlock_master_impl("password123", Some(true), &state).unwrap();
+        let header: serde_json::Value = serde_json::from_str(&raw_file()).unwrap();
+        assert_eq!(header["metadata"]["auto_lock_timeout_mins"], 15);
+        vault_lock(&state);
         std::fs::write(&path, original).unwrap();
         vault_unlock_master_impl("password123", None, &state).unwrap();
         assert_eq!(vault_reveal_password_impl("c1", &state).unwrap(), "s3cret");
@@ -231,6 +236,16 @@ mod lifecycle_tests {
         assert!(check_host(None, "ssh", "planted", 22, "SHA256:evil").is_err());
         assert_eq!(check_host(None, "ssh", "srv", 22, "SHA256:a").unwrap(), HostTrust::Known);
         std::fs::write(get_vault_path(), original).unwrap();
+
+        // Key types: an older entry without a type accepts the same fingerprint with a type and is
+        // completed; a typed entry then refuses another key type with the same fingerprint text
+        assert_eq!(check_host(Some(&key), "ssh", "srv", 22, "ssh-rsa SHA256:a").unwrap(), HostTrust::Known);
+        assert_eq!(crate::vault::known_hosts::stored_ssh_key("srv", 22).unwrap().key_type.as_deref(), Some("ssh-rsa"));
+        assert_eq!(check_host(None, "ssh", "srv", 22, "ssh-rsa SHA256:a").unwrap(), HostTrust::Known);
+        assert!(check_host(Some(&key), "ssh", "srv", 22, "ssh-ed25519 SHA256:a").is_err());
+        assert!(check_host(Some(&key), "ssh", "srv", 22, "ssh-rsa SHA256:b").is_err());
+        assert_eq!(check_host(Some(&key), "ssh", "new", 22, "ssh-ed25519 SHA256:n").unwrap(), HostTrust::NewlyTrusted);
+        assert_eq!(crate::vault::known_hosts::stored_ssh_key("new", 22).unwrap().fingerprint, "SHA256:n");
 
         // --- change master password ---------------------------------------------------------------
         vault_change_master_password_impl("password123", "newpassword9", &state).unwrap();
@@ -569,6 +584,56 @@ mod lifecycle_tests {
         assert_eq!(decrypt_string(&key, restored.credentials[0].password_encrypted.as_ref().unwrap()).unwrap(), "used-profile-secret");
         vault_lock(&state);
         assert!(vault_export_impl(None, Some(true), None, false, &state).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A vault written by a newer version (fields this version does not know) opens: the MAC is
+    /// checked against the text that was read, not only against what this version understood.
+    /// Real modifications are still refused; "accept modified" works for v3 vaults too.
+    #[test]
+    fn vault_from_a_newer_version_opens() {
+        use crate::vault::cipher::{compute_mac, encrypt_string};
+        let _serial = TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let path = get_vault_path();
+        let _ = std::fs::remove_file(&path);
+        let state: AuthState = Mutex::new(AuthManager::new());
+        vault_init_impl("password123", &state).unwrap();
+        vault_save_connection_impl(conn("c1", "10.0.0.1"), Some("s3cret".into()), None, None, &state).unwrap();
+        let key = lock_auth(&state).unwrap().unlocked_key().unwrap().clone();
+        let mut data = load_vault_verified(&key).unwrap();
+        data.mac = None;
+
+        // What a newer version would write: extra fields, signed over its own serialisation
+        let newer = |text: String| text.replacen("\"metadata\":{", "\"metadata\":{\"futureMeta\":7,", 1);
+        let inner = newer(serde_json::to_string(&data).unwrap()).replacen("\"connections\":[{", "\"connections\":[{\"futureField\":\"x\",", 1);
+        let inner_mac = compute_mac(&key, inner.as_bytes()).unwrap();
+        let inner_signed = format!("{},\"mac\":{}}}", &inner[..inner.len() - 1], serde_json::to_string(&inner_mac).unwrap());
+        let mut envelope = data.clone();
+        envelope.groups.clear();
+        envelope.connections.clear();
+        envelope.credentials.clear();
+        envelope.metadata.known_hosts.clear();
+        envelope.metadata.global_download_dir = None;
+        envelope.metadata.pin_encrypted_base64 = None;
+        envelope.encrypted_data = Some(encrypt_string(&key, &inner_signed).unwrap());
+        let outer = newer(serde_json::to_string(&envelope).unwrap());
+        let outer_mac = compute_mac(&key, outer.as_bytes()).unwrap();
+        let outer_signed = outer.replacen(",\"encrypted_data\"", &format!(",\"mac\":{},\"encrypted_data\"", serde_json::to_string(&outer_mac).unwrap()), 1);
+        // Pretty-printed like the real file
+        let pretty = outer_signed.replace(",\"", ",\n  \"").replace("\":", "\": ");
+        std::fs::write(&path, &pretty).unwrap();
+
+        vault_lock(&state);
+        vault_unlock_master_impl("password123", None, &state).unwrap();
+        assert_eq!(vault_reveal_password_impl("c1", &state).unwrap(), "s3cret");
+
+        // A real modification of the header is still refused – and can be accepted explicitly
+        std::fs::write(&path, pretty.replacen("\"futureMeta\": 7", "\"futureMeta\": 8", 1)).unwrap();
+        vault_lock(&state);
+        let err = vault_unlock_master_impl("password123", None, &state).unwrap_err();
+        assert!(err.starts_with(crate::vault::storage::INTEGRITY_ERROR_CODE), "{err}");
+        vault_unlock_master_impl("password123", Some(true), &state).unwrap();
+        assert_eq!(vault_reveal_password_impl("c1", &state).unwrap(), "s3cret");
         let _ = std::fs::remove_file(&path);
     }
 
