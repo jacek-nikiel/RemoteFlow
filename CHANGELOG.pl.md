@@ -9,6 +9,12 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## Niewydane (trafi do kolejnej wersji)
+
+### Poprawione
+- **Skoki użycia procesora przy dużych porcjach wyjścia SSH ([#8](https://github.com/jacek-nikiel/RemoteFlow/issues/8)):** wyjście było czytane po 4 KiB i każdy kawałek szedł do terminala osobnym komunikatem (ok. 2500 na 10 MB). Teraz jest czytane blokami po 64 KiB, a seria jest zbierana przez chwilę (12 ms) i przekazywana razem – w teście 10,9 MB dotarło w 39 komunikatach zamiast ponad 2600. Echo pisanych znaków idzie jak dotąd od razu.
+- **Zalew wyjścia i Ctrl+C:** terminal informuje program, gdy nie nadąża; czytanie jest wtedy wstrzymywane (serwer czeka), aż terminal nadrobi. Wyjście nie gromadzi się już w pamięci, a efekt Ctrl+C widać od razu.
+
 ## 1.24.0 – zamykanie wielu połączeń z listy otwartych połączeń, mniejsze zużycie procesora
 
 ### Dodane

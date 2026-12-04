@@ -598,6 +598,16 @@ pub fn session_resize(
     Ok(())
 }
 
+/// Flow control of an SSH terminal: `paused` while xterm.js has too much output still to process.
+#[tauri::command]
+pub fn session_flow(session_id: String, paused: bool, state: tauri::State<'_, SessionState>) -> Result<(), String> {
+    let mgr = state.lock().map_err(|e| e.to_string())?;
+    if let Some(tx) = mgr.senders.get(&session_id) {
+        let _ = tx.send(SshWorkerCommand::Pause(paused));
+    }
+    Ok(())
+}
+
 /// Tunnels of an SSH tab and their state (the tunnels window of the terminal). `None` when the
 /// session has no tunnels.
 #[tauri::command]

@@ -9,6 +9,12 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## Unreleased
+
+### Fixed
+- **CPU peaks during large SSH output bursts ([#8](https://github.com/jacek-nikiel/RemoteFlow/issues/8)):** output was read in 4 KiB pieces and every piece went to the terminal as a separate message (about 2,500 for 10 MB). It is now read in 64 KiB blocks and a burst is collected for a moment (12 ms) and passed on together – in a test 10.9 MB arrived in 39 messages instead of over 2,600. Typing echo is passed on immediately as before.
+- **Flood of output with Ctrl+C:** the terminal now tells the program when it is behind; reading pauses (the server waits) until it catches up. Output no longer piles up in memory and the effect of Ctrl+C appears right away.
+
 ## 1.24.0 – closing several connections from the open connections list, lower CPU use
 
 ### Added

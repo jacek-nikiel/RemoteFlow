@@ -67,6 +67,9 @@ impl std::fmt::Debug for SshConnectionConfig {
 pub enum SshWorkerCommand {
     Input(Vec<u8>),
     Resize(u32, u32),
+    /// Flow control from the terminal: stop reading output while xterm.js is behind (the SSH
+    /// window then fills and the server waits), continue when it caught up.
+    Pause(bool),
     /// Current directory of the terminal's shell (SFTP "directory from the terminal")
     Cwd(std::sync::mpsc::Sender<Result<crate::session::terminal_cwd::TerminalCwd, String>>),
     Close,
@@ -631,7 +634,17 @@ fn run_ssh_worker(
 
         // 5. Main bidirectional loop
         let mut last_keepalive = std::time::Instant::now();
-        let mut buffer = [0u8; 4096];
+        // Output is read in large blocks and a burst is passed on as one message: every message
+        // costs an IPC event and a parse in the web view – with 4 KiB reads a 10 MB burst made
+        // ~2,500 of them (issue #8)
+        let mut buffer = vec![0u8; 64 * 1024];
+        const MAX_BATCH: usize = 512 * 1024;
+        const BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(12);
+        const BATCH_FROM: usize = 512;
+        // Terminal behind (flow control): output is not read; resumed by the terminal or after a
+        // while at the latest, so a terminal that stopped answering cannot stall the session
+        let mut paused_since: Option<std::time::Instant> = None;
+        const MAX_PAUSE: std::time::Duration = std::time::Duration::from_secs(10);
         // Bytes of a UTF-8 character split between two reads (e.g. "ż" = 2 bytes)
         let mut utf8_pending: Vec<u8> = Vec::new();
         // Input not yet accepted by the channel (large paste, full window, slow link). Kept
@@ -658,7 +671,7 @@ fn run_ssh_worker(
         };
 
         // Returns false when the session must end (Close / UI gone).
-        let handle_cmd = |cmd: SshWorkerCommand, outgoing: &mut std::collections::VecDeque<u8>, channel: &mut ssh2::Channel, sess: &ssh2::Session| -> bool {
+        let handle_cmd = |cmd: SshWorkerCommand, outgoing: &mut std::collections::VecDeque<u8>, channel: &mut ssh2::Channel, sess: &ssh2::Session, paused_since: &mut Option<std::time::Instant>| -> bool {
             match cmd {
                 SshWorkerCommand::Input(data) => {
                     if outgoing.len() + data.len() <= MAX_OUTGOING {
@@ -673,6 +686,10 @@ fn run_ssh_worker(
                 }
                 SshWorkerCommand::Resize(cols, rows) => {
                     let _ = channel.request_pty_size(cols, rows, None, None);
+                    true
+                }
+                SshWorkerCommand::Pause(pause) => {
+                    *paused_since = pause.then(std::time::Instant::now);
                     true
                 }
                 SshWorkerCommand::Cwd(reply) => {
@@ -703,7 +720,7 @@ fn run_ssh_worker(
             loop {
                 match cmd_rx.try_recv() {
                     Ok(cmd) => {
-                        if !handle_cmd(cmd, &mut outgoing, &mut channel, &sess) {
+                        if !handle_cmd(cmd, &mut outgoing, &mut channel, &sess, &mut paused_since) {
                             return;
                         }
                     }
@@ -733,6 +750,28 @@ fn run_ssh_worker(
                 }
             }
 
+            if paused_since.is_some_and(|t| t.elapsed() >= MAX_PAUSE) {
+                paused_since = None;
+            }
+            if paused_since.is_some() {
+                // Not reading: wait for input or the terminal's "continue"
+                if outgoing.is_empty() {
+                    match cmd_rx.recv_timeout(std::time::Duration::from_millis(15)) {
+                        Ok(cmd) => {
+                            if !handle_cmd(cmd, &mut outgoing, &mut channel, &sess, &mut paused_since) {
+                                return;
+                            }
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            let _ = channel.close();
+                            return;
+                        }
+                    }
+                }
+                continue;
+            }
+
             // Read output from remote SSH channel
             match channel.read(&mut buffer) {
                 Ok(0) => {
@@ -747,9 +786,39 @@ fn run_ssh_worker(
                     // as stray text (e.g. "1;2c", "24;80R") and reported a dark background in the
                     // light theme.
                     utf8_pending.extend_from_slice(&buffer[..n]);
+                    // Bulk output (not the echo of a keystroke): collect what follows for a
+                    // moment (BATCH_TIME, well under a screen frame) and pass it on at once. The
+                    // remote side writes in small pieces (a pty delivers ~4 KiB at a time), so
+                    // only what had already arrived was too little to batch.
+                    let mut eof = false;
+                    if n >= BATCH_FROM {
+                        let started = std::time::Instant::now();
+                        while utf8_pending.len() < MAX_BATCH {
+                            let left = BATCH_TIME.saturating_sub(started.elapsed());
+                            if left.is_zero() {
+                                break;
+                            }
+                            sess.set_timeout((left.as_millis() as u32).max(1));
+                            match channel.read(&mut buffer) {
+                                Ok(0) => {
+                                    eof = channel.eof();
+                                    break;
+                                }
+                                Ok(m) => utf8_pending.extend_from_slice(&buffer[..m]),
+                                // Nothing more within the time, or an error the next read reports
+                                Err(_) => break,
+                            }
+                        }
+                        sess.set_timeout(30);
+                    }
                     let text = take_utf8(&mut utf8_pending);
                     if !text.is_empty() {
                         emit(text);
+                    }
+                    if eof {
+                        emit(tr!("\r\n\x1b[33m[Sesja SSH została zakończona przez serwer zdalny]\x1b[0m\r\n", "\r\n\x1b[33m[The SSH session was closed by the remote server]\x1b[0m\r\n").to_string());
+                        set_status("disconnected", Some(tr!("Sesja zakończona przez serwer", "Session closed by the server").to_string()));
+                        break;
                     }
                 }
                 Err(ref e) if is_timeout(e) => {
@@ -757,7 +826,7 @@ fn run_ssh_worker(
                     if outgoing.is_empty() {
                         match cmd_rx.recv_timeout(std::time::Duration::from_millis(15)) {
                             Ok(cmd) => {
-                                if !handle_cmd(cmd, &mut outgoing, &mut channel, &sess) {
+                                if !handle_cmd(cmd, &mut outgoing, &mut channel, &sess, &mut paused_since) {
                                     return;
                                 }
                             }
@@ -935,6 +1004,47 @@ mod worker_e2e {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         false
+    }
+
+    /// A burst of output (~10 MB) arrives completely in far fewer messages than 4 KiB reads made,
+    /// and while the terminal asks for a pause nothing more is passed on.
+    #[test]
+    #[ignore]
+    fn output_burst_is_batched_and_flow_control_pauses() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let out = Arc::new(Mutex::new(String::new()));
+        let messages = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (o, m) = (out.clone(), messages.clone());
+        let c = cfg("Test-Pass-123");
+        std::thread::spawn(move || {
+            run_ssh_worker(c, rx, move |t| {
+                m.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                o.lock().unwrap().push_str(&t);
+            }, |_, _| {})
+        });
+        assert!(wait_for(|| out.lock().unwrap().contains('$'), 10), "no prompt");
+        let before = messages.load(std::sync::atomic::Ordering::Relaxed);
+        tx.send(SshWorkerCommand::Input(b"seq 1 1500000; echo BURST-END\n".to_vec())).unwrap();
+        assert!(wait_for(|| out.lock().unwrap().contains("\nBURST-END"), 60), "burst did not finish");
+        let burst_messages = messages.load(std::sync::atomic::Ordering::Relaxed) - before;
+        let text = out.lock().unwrap().clone();
+        assert!(text.contains("\n1500000\r\n") || text.contains("\n1500000\n"), "output incomplete");
+        // ~10.9 MB: 4 KiB reads made over 2,600 messages
+        assert!(burst_messages < 600, "{burst_messages} messages");
+
+        // Paused: output stays where it is; continued: it arrives
+        tx.send(SshWorkerCommand::Pause(true)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let len = out.lock().unwrap().len();
+        tx.send(SshWorkerCommand::Input(b"echo PAUSED-MARK\n".to_vec())).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(out.lock().unwrap().len(), len, "output passed on while paused");
+        tx.send(SshWorkerCommand::Pause(false)).unwrap();
+        // The echoed command and its output
+        let resumed = wait_for(|| out.lock().unwrap().matches("PAUSED-MARK").count() >= 2, 10);
+        let o = out.lock().unwrap();
+        assert!(resumed, "{:?}", &o[o.len().saturating_sub(300)..]);
+        let _ = tx.send(SshWorkerCommand::Close);
     }
 
     /// A 3 MB paste arrives completely (previously `write_all` with the 30 ms timeout dropped the

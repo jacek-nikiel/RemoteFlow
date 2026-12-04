@@ -364,9 +364,28 @@ export const SshTerminal: React.FC<Props> = ({ session, isActive, splitLayout = 
 
     if (isTauri()) {
       // Real Tauri SSH live stream
+      // Flow control (xterm.js "watermarks"): output that xterm has not processed yet is counted;
+      // above HIGH the backend stops reading (the server then waits), below LOW it continues.
+      // Without it a flood piled up in memory and Ctrl+C showed its effect only much later.
+      const HIGH = 2 * 1024 * 1024;
+      const LOW = 256 * 1024;
+      let unprocessed = 0;
+      let paused = false;
       listen<string>(`ssh-data-${session.sessionId}`, (event) => {
-        recentOutputRef.current = (recentOutputRef.current + event.payload).slice(-4096);
-        term.write(event.payload);
+        const data = event.payload;
+        recentOutputRef.current = (recentOutputRef.current + data.slice(-4096)).slice(-4096);
+        unprocessed += data.length;
+        term.write(data, () => {
+          unprocessed -= data.length;
+          if (paused && unprocessed < LOW) {
+            paused = false;
+            api.setSessionFlow(session.sessionId, false).catch(() => {});
+          }
+        });
+        if (!paused && unprocessed > HIGH) {
+          paused = true;
+          api.setSessionFlow(session.sessionId, true).catch(() => {});
+        }
       }).then((unsub) => {
         unlisten = unsub;
       });

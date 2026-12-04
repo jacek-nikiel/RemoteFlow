@@ -790,6 +790,13 @@ export const api = {
     }
   },
 
+  /** Flow control: stop / continue reading the SSH output while the terminal catches up. */
+  async setSessionFlow(sessionId: string, paused: boolean): Promise<void> {
+    if (isTauri()) {
+      return await invoke<void>('session_flow', { sessionId, paused });
+    }
+  },
+
   async resizeSession(sessionId: string, cols: number, rows: number): Promise<void> {
     if (isTauri()) {
       return await invoke<void>('session_resize', { sessionId, cols, rows });
