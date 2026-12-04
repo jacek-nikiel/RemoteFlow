@@ -53,6 +53,10 @@ interface Props {
   onSwapPaneSlots: (sourceIndex: number, targetIndex: number) => void;
   onSelectSession: (sessionId: string) => void;
   onCloseSession: (sessionId: string, anchor?: DialogAnchor | null) => void;
+  /** Closes connections without asking (the open connections list confirms in the list itself). */
+  onCloseSessionsNow?: (sessionIds: string[]) => void;
+  /** Settings → "Confirm closing connections". */
+  confirmCloseSessions?: boolean;
   onReconnectSession: (sessionId: string) => void;
   onConnect: (connection: Connection) => void;
   onNewConnection: () => void;
@@ -117,6 +121,8 @@ export const Workspace: React.FC<Props> = ({
   onSwapPaneSlots,
   onSelectSession,
   onCloseSession,
+  onCloseSessionsNow,
+  confirmCloseSessions = true,
   onReconnectSession,
   onConnect,
   onNewConnection,
@@ -587,7 +593,7 @@ export const Workspace: React.FC<Props> = ({
                   <SessionSwitcher compact sessions={sessions} connections={connections} groups={groups}
                     activeSessionId={session.sessionId}
                     onSelectSession={(id) => onUpdatePaneSlot(paneIndex, id)}
-                    onCloseSession={onCloseSession} />
+                    onCloseSessions={onCloseSessionsNow} confirmClose={confirmCloseSessions} />
 
                   {/* Reconnect / Reload */}
                   <button

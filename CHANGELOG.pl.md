@@ -9,6 +9,18 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.24.0 – zamykanie wielu połączeń z listy otwartych połączeń, mniejsze zużycie procesora
+
+### Dodane
+- **Zamknij wszystkie na liście otwartych połączeń:** na dole listy (podczas wyszukiwania zamyka znalezione połączenia).
+
+### Zmienione
+- **Zamykanie z listy otwartych połączeń:** potwierdzenie pojawia się w samej liście (w wierszu, **Enter** potwierdza, **Esc** wycofuje) zamiast osobnego okna, które zamykało listę – kilka połączeń można zamknąć jedno po drugim.
+
+### Poprawione
+- **Zużycie procesora przy bezczynnym oknie (Linux, [#7](https://github.com/jacek-nikiel/RemoteFlow/issues/7)):** licznik sesji w nagłówku miał niekończącą się pulsującą animację, przez którą WebKitGTK ciągle odświeżał okno. Kropka jest teraz statyczna, nadal w kolorze stanu; karta z błędem połączenia też już bez końca nie podskakuje.
+- **Zużycie procesora przy szybkim przewijaniu terminala SSH ([#8](https://github.com/jacek-nikiel/RemoteFlow/issues/8)):** widoczne terminale są rysowane przez WebGL (GPU) zamiast elementami HTML. Ukryte terminale zwalniają WebGL; bez WebGL albo gdy ten zawodzi, używany jest dotychczasowy sposób rysowania.
+
 ## 1.23.1 – bez fałszywych ostrzeżeń MITM po 1.23.0, sejf z innej wersji się otwiera
 
 ### Poprawione

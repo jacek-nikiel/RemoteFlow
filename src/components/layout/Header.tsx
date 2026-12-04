@@ -76,18 +76,13 @@ export const Header: React.FC<Props> = ({
 
         {/* 100+ concurrent connections capacity badge */}
         <div className="flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/70 px-2 py-0.5 text-[11px] text-slate-300">
-          <span className="relative flex h-1.5 w-1.5">
-            <span
-              className={`absolute inline-flex h-full w-full animate-ping rounded-full ${
-                activeSessionsCount > 0 ? 'bg-emerald-400 opacity-75' : 'bg-slate-500 opacity-20'
-              }`}
-            />
-            <span
-              className={`relative inline-flex h-1.5 w-1.5 rounded-full ${
-                activeSessionsCount > 0 ? 'bg-emerald-500' : 'bg-slate-600'
-              }`}
-            />
-          </span>
+          {/* Static dot: an endless CSS animation here kept WebKitGTK repainting and cost CPU
+              even with the window idle (issue #7) */}
+          <span
+            className={`inline-flex h-1.5 w-1.5 rounded-full ${
+              activeSessionsCount > 0 ? 'bg-emerald-500' : 'bg-slate-600'
+            }`}
+          />
           <Activity className="h-2.5 w-2.5 text-cyan-400" />
           <span className="font-mono text-[10px]">
             {activeSessionsCount}

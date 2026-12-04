@@ -1130,5 +1130,14 @@
   "Klasyczna grafika (bez potoku GFX)": "Classic graphics (no GFX pipeline)",
   "Wbudowany klient: dla serwerów, przy których obraz się nie pojawia albo połączenie wisi przy logowaniu. Wolniejsze przy dużych zmianach ekranu.": "Embedded client: for servers where no picture appears or the connection hangs at logon. Slower when large parts of the screen change.",
   "klasyczna (bez GFX), {depth} bit": "classic (no GFX), {depth}-bit",
-  "Przygotowywanie plików do schowka RDP: {done} / {total}": "Preparing files for the RDP clipboard: {done} / {total}"
+  "Przygotowywanie plików do schowka RDP: {done} / {total}": "Preparing files for the RDP clipboard: {done} / {total}",
+  "Zamknąć połączenie {name}?": "Close the connection {name}?",
+  "Zamknąć {n} wyszukane połączenie?": "Close {n} found connection?",
+  "Zamknąć {n} wyszukane połączenia?": "Close {n} found connections?",
+  "Zamknąć {n} wyszukanych połączeń?": "Close {n} found connections?",
+  "Zamknąć {n} połączenie?": "Close {n} connection?",
+  "Zamknąć wszystkie {n} połączenia?": "Close all {n} connections?",
+  "Zamknąć wszystkie {n} połączeń?": "Close all {n} connections?",
+  "Zamknij wyszukane ({n})": "Close found ({n})",
+  "Zamknij wszystkie ({n})": "Close all ({n})"
 }

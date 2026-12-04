@@ -686,6 +686,27 @@ const t = useT();
     }
   };
 
+  /** Closes the given connections without asking (the caller already confirmed). */
+  const closeSessionsNow = async (sessionIds: string[]) => {
+    const closing = new Set(sessionIds.filter((id) => sessions.some((s) => s.sessionId === id)));
+    if (closing.size === 0) return;
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => !closing.has(s.sessionId));
+      if (activeSessionId && closing.has(activeSessionId)) {
+        setActiveSessionId(remaining.length > 0 ? remaining[remaining.length - 1].sessionId : null);
+      }
+      return remaining;
+    });
+    setPaneSlots((prev) => prev.filter((id) => !closing.has(id)));
+    for (const id of closing) {
+      try {
+        await api.closeSession(id);
+      } catch (err) {
+        console.warn('Close session error:', err);
+      }
+    }
+  };
+
   // Close other tabs except keepSessionId
   const closeOtherSessionsNow = async (keepSessionId: string) => {
     const toClose = sessions.filter((s) => s.sessionId !== keepSessionId);
@@ -1209,6 +1230,8 @@ const t = useT();
             onToggleSidebar={toggleSidebar}
             onSelectSession={handleSelectSession}
             onCloseSession={handleCloseSession}
+            onCloseSessionsNow={closeSessionsNow}
+            confirmCloseSessions={uiSettings.confirmCloseSessions}
             onReconnectSession={handleReconnectSession}
             onDuplicateSession={handleDuplicateSession}
             onCloseOtherSessions={handleCloseOtherSessions}
@@ -1241,6 +1264,8 @@ const t = useT();
               onSwapPaneSlots={handleSwapPaneSlots}
               onSelectSession={handleSelectSession}
               onCloseSession={handleCloseSession}
+              onCloseSessionsNow={closeSessionsNow}
+              confirmCloseSessions={uiSettings.confirmCloseSessions}
               onReconnectSession={handleReconnectSession}
               onConnect={handleConnect}
               onNewConnection={() => {

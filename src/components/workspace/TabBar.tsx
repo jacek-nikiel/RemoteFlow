@@ -47,6 +47,10 @@ interface Props {
   onToggleSidebar?: () => void;
   onSelectSession: (sessionId: string) => void;
   onCloseSession: (sessionId: string, anchor?: DialogAnchor | null) => void;
+  /** Closes connections without asking (the open connections list confirms in the list itself). */
+  onCloseSessionsNow?: (sessionIds: string[]) => void;
+  /** Settings → "Confirm closing connections". */
+  confirmCloseSessions?: boolean;
   onReconnectSession: (sessionId: string) => void;
   onDuplicateSession: (sessionId: string) => void;
   onCloseOtherSessions: (sessionId: string, anchor?: DialogAnchor | null) => void;
@@ -83,6 +87,8 @@ export const TabBar: React.FC<Props> = ({
   onToggleSidebar,
   onSelectSession,
   onCloseSession,
+  onCloseSessionsNow,
+  confirmCloseSessions = true,
   onReconnectSession,
   onDuplicateSession,
   onCloseOtherSessions,
@@ -478,7 +484,7 @@ export const TabBar: React.FC<Props> = ({
                     ? 'bg-amber-400 animate-pulse'
                     : session.status === 'disconnected'
                     ? 'bg-slate-500'
-                    : 'bg-red-400 animate-bounce'
+                    : 'bg-red-400'
                 }`}
               />
 
@@ -556,7 +562,7 @@ export const TabBar: React.FC<Props> = ({
         <SessionSwitcher sessions={sessions} connections={connections} groups={groups} activeSessionId={activeSessionId} onSelectSession={(id) => {
           onSelectSession(id);
           revealTab(id);
-        }} onCloseSession={onCloseSession} />
+        }} onCloseSessions={onCloseSessionsNow} confirmClose={confirmCloseSessions} />
         {/* Layout Switcher Buttons */}
         <div className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-0.5">
           <button

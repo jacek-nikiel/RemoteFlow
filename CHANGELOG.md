@@ -9,6 +9,18 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.24.0 – closing several connections from the open connections list, lower CPU use
+
+### Added
+- **Close all in the open connections list:** at the bottom of the list (while searching it closes the connections found).
+
+### Changed
+- **Closing from the open connections list:** the confirmation appears in the list itself (in the row, **Enter** confirms, **Esc** withdraws) instead of a separate dialog that closed the list – several connections can be closed one after another.
+
+### Fixed
+- **CPU use with the window idle (Linux, [#7](https://github.com/jacek-nikiel/RemoteFlow/issues/7)):** the session counter in the header had an endless pulsing animation that kept WebKitGTK repainting. The dot is now static, still coloured by state; a tab with a connection error no longer bounces endlessly either.
+- **CPU use while an SSH terminal scrolls fast ([#8](https://github.com/jacek-nikiel/RemoteFlow/issues/8)):** visible terminals are drawn with WebGL (GPU) instead of HTML elements. Hidden terminals release WebGL; without WebGL, or if it fails repeatedly, the previous renderer is used.
+
 ## 1.23.1 – no false MITM warnings after 1.23.0, vaults from other versions open
 
 ### Fixed

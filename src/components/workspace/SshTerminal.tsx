@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
 import { listen } from '@tauri-apps/api/event';
 import {
   FolderUp,
@@ -78,6 +79,11 @@ const TERMINAL_LIGHT = {
   brightCyan: '#2aa3b8',
   brightWhite: '#e5e7eb',
 };
+
+/** WebGL rendering failed in this window (no WebGL, or the context was lost repeatedly): every
+ *  terminal then keeps xterm's default DOM renderer. */
+let webglUnavailable = false;
+let webglContextLosses = 0;
 
 interface Props {
   session: SessionInfo;
@@ -577,6 +583,46 @@ export const SshTerminal: React.FC<Props> = ({ session, isActive, splitLayout = 
       host.removeEventListener('paste', onNativePaste, true);
     };
   }, [session.sessionId]);
+
+  // GPU rendering (WebGL) for the visible terminal: the default DOM renderer rebuilds rows as
+  // HTML and costs a full CPU core in WebKitGTK when output scrolls fast. Only visible panes hold
+  // a WebGL context (browsers allow a limited number, there may be 100+ sessions); a hidden pane
+  // releases it. Without WebGL, or after the context is lost twice, the DOM renderer stays.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!isActive || !term || webglUnavailable) return;
+    let addon: WebglAddon | null = null;
+    try {
+      addon = new WebglAddon();
+      addon.onContextLoss(() => {
+        webglContextLosses += 1;
+        if (webglContextLosses >= 2) webglUnavailable = true;
+        try {
+          addon?.dispose();
+        } catch {
+          // already released
+        }
+        addon = null;
+      });
+      term.loadAddon(addon);
+    } catch (e) {
+      console.warn('[RemoteFlow] WebGL terminal rendering unavailable, using the DOM renderer:', e);
+      webglUnavailable = true;
+      try {
+        addon?.dispose();
+      } catch {
+        // ignore
+      }
+      addon = null;
+    }
+    return () => {
+      try {
+        addon?.dispose();
+      } catch {
+        // the terminal itself may already be disposed (it releases its addons)
+      }
+    };
+  }, [isActive, session.sessionId]);
 
   // When tab becomes active, re-fit terminal, refresh buffer lines and restore focus
   useEffect(() => {
