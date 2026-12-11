@@ -9,6 +9,12 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.24.2 – no grey screen after connecting to RDP
+
+### Fixed
+- **Embedded RDP client: the local clipboard was sent before the server's clipboard channel was ready.** Since 1.23.0 text or files copied before connecting went to the session 400 ms after connecting – usually before Windows started the clipboard channel (it starts with the user's session, often seconds later). This is the likely cause of a grey screen after connecting that needed a reconnect. The clipboard now goes to the session only after the server reports the channel ready.
+- Files copied before connecting are offered again after a reconnect (they were taken as already sent).
+
 ## 1.24.1 – lower CPU use during large SSH output, Ctrl+C works at once during a flood
 
 ### Fixed

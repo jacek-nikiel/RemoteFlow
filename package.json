@@ -1,7 +1,7 @@
 {
   "name": "remoteflow",
   "private": true,
-  "version": "1.24.1",
+  "version": "1.24.2",
   "description": "Cross-platform SSH, SFTP and RDP connection manager with an encrypted vault (Tauri 2 + Rust + React)",
   "license": "MIT",
   "author": "Jacek Nikiel",

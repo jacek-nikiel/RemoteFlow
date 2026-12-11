@@ -121,6 +121,7 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
     handleDragLeave,
     handleDrop,
     syncLocalClipboardToRemote,
+    markCliprdrReady,
     markOwnLocalClipboardWriteRef,
     stageRemoteFilesToLocalClipboardRef,
   } = useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef, isConnected: status === 'connected' });
@@ -236,12 +237,15 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
 
           const text = await api.clipboardReadText();
           const clipData = new Backend.ClipboardData();
-          if (text && text.length > 0 && !hasStagedUploadRef.current) {
+          const sendText = !!text && text.length > 0 && !hasStagedUploadRef.current;
+          if (sendText) {
             clipData.addText('text/plain', text);
             lastSyncedTextRef.current = text;
           }
 
           await wasmSession.onClipboardPaste(clipData);
+          if (!isSubscribed) return;
+          markCliprdrReady(sendText);
 
           // If files were staged before or during clipboard reset, re-advertise them once Cliprdr is in Ready state
           if (hasStagedUploadRef.current && stagedDroppedFilesRef.current.length > 0) {

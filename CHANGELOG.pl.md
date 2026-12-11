@@ -9,6 +9,12 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.24.2 – bez szarego ekranu po połączeniu RDP
+
+### Poprawione
+- **Wbudowany klient RDP: lokalny schowek był wysyłany, zanim kanał schowka serwera był gotowy.** Od 1.23.0 tekst lub pliki skopiowane przed połączeniem szły do sesji 400 ms po połączeniu – zwykle zanim Windows uruchomił kanał schowka (startuje razem z sesją użytkownika, często kilka sekund później). To prawdopodobna przyczyna szarego ekranu po połączeniu, który wymagał ponownego połączenia. Schowek trafia teraz do sesji dopiero, gdy serwer zgłosi gotowość kanału.
+- Pliki skopiowane przed połączeniem są ponownie przekazywane po ponownym połączeniu (były uznawane za już wysłane).
+
 ## 1.24.1 – mniejsze zużycie procesora przy dużym wyjściu SSH, Ctrl+C działa od razu przy zalewie wyjścia
 
 ### Poprawione

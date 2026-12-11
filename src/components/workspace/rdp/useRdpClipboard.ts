@@ -34,6 +34,10 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   const clipboardSyncInFlightRef = useRef<boolean>(false);
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
+  // The clipboard channel (CLIPRDR) is ready: the server sent Monitor Ready and our first format
+  // list went out. Nothing may be sent before – the server starts the channel only when the
+  // user's session is up (rdpclip), often seconds after the connection.
+  const cliprdrReadyRef = useRef(false);
   // Each staging of local files gets a number; a newer one (another copy) stops an older one
   const stagingGenerationRef = useRef(0);
   // "Clipboard" in the connection's RDP settings: when off, nothing is exchanged with the remote
@@ -377,8 +381,8 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   // Synchronize local Linux clipboard -> Remote Windows session
   const syncLocalClipboardToRemote = useCallback(async (force = false) => {
     if (!clipboardAllowedRef.current) return;
-    // Before the session is up nothing is read (it would only delay the connection)
-    if (!isConnectedRef.current || !fileTransferProviderRef.current) return;
+    // Before the session and its clipboard channel are up nothing is read or sent
+    if (!isConnectedRef.current || !cliprdrReadyRef.current || !fileTransferProviderRef.current) return;
     if (!force) {
       if (clipboardSyncInFlightRef.current) {
         // A sync is running – run once more afterwards so a copy made meanwhile is not missed.
@@ -440,16 +444,31 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
   const syncLocalClipboardToRemoteRef = useRef(syncLocalClipboardToRemote);
   syncLocalClipboardToRemoteRef.current = syncLocalClipboardToRemote;
 
-  // Once connected: what was copied before (text or files) goes to the remote clipboard; on a
-  // disconnect a staging in progress stops
+  // On a disconnect a staging in progress stops and the channel must announce itself again
   useEffect(() => {
     if (!isConnected) {
       stagingGenerationRef.current++;
+      cliprdrReadyRef.current = false;
+      // A new connection has an empty remote clipboard: files copied before go there again
+      lastSyncedFilesKeyRef.current = '';
+    }
+  }, [isConnected]);
+
+  /**
+   * The server's Monitor Ready was answered (`textSent`: with the local text). Files copied before
+   * the connection now go to the remote clipboard; text that already went is not sent twice.
+   * Previously the local clipboard was sent 400 ms after connecting – usually before the server
+   * opened the channel.
+   */
+  const markCliprdrReady = useCallback(async (textSent: boolean) => {
+    cliprdrReadyRef.current = true;
+    if (textSent) {
+      const seq = await api.clipboardSequence();
+      if (seq != null) lastLocalClipSeqRef.current = seq;
       return;
     }
-    const timer = window.setTimeout(() => syncLocalClipboardToRemoteRef.current(false), 400);
-    return () => window.clearTimeout(timer);
-  }, [isConnected]);
+    syncLocalClipboardToRemoteRef.current(false);
+  }, []);
 
   // ---------------------------------------------------------------------------------------------
   // Remote -> local FILE clipboard (Windows host only)
@@ -552,6 +571,7 @@ export function useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSes
     handleDragLeave,
     handleDrop,
     syncLocalClipboardToRemote,
+    markCliprdrReady,
     markOwnLocalClipboardWriteRef,
     stageRemoteFilesToLocalClipboardRef,
   };
