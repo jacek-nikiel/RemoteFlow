@@ -19,6 +19,27 @@ pub struct RdpConnectionConfig {
     pub embed: Option<EmbedTarget>,
     /// Jump host (SSH): the client connects to a local port that leads through it.
     pub jump: Option<Box<crate::session::ssh::JumpHost>>,
+    /// Remote Desktop Gateway the session goes through (None = direct)
+    pub gateway: Option<RdpGatewayConfig>,
+}
+
+/// RD Gateway of a session. `username` None = the gateway gets the RDP credentials.
+#[derive(Clone)]
+pub struct RdpGatewayConfig {
+    /// host or host:port
+    pub host: String,
+    pub username: Option<String>,
+    pub domain: Option<String>,
+    pub password: Option<String>,
+}
+
+impl Drop for RdpGatewayConfig {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        if let Some(p) = &mut self.password {
+            p.zeroize();
+        }
+    }
 }
 
 /// The password is wiped from memory when the config is dropped.
@@ -83,8 +104,76 @@ pub fn display_rdp_login(username: &str, domain: Option<&str>) -> String {
     }
 }
 
+/// RD Gateway address as typed ("gw.example.com", "gw.example.com:8443", "10.0.0.5",
+/// "[2001:db8::1]:443") in the form the clients take. Anything else is refused: the value goes
+/// into an .rdp file and a FreeRDP option list, where line breaks, commas or quotes would change
+/// other settings.
+pub fn gateway_address(raw: &str) -> Result<String, String> {
+    let invalid = || tr!(
+        "Nieprawidłowy adres bramy RD „{}” – podaj nazwę hosta lub adres IP, opcjonalnie z portem (np. brama.firma.pl:443).",
+        "Invalid RD Gateway address “{}” – give a host name or IP address, optionally with a port (e.g. gateway.example.com:443).",
+        raw
+    );
+    let s = raw.trim();
+    let (host, port) = if let Some(rest) = s.strip_prefix('[') {
+        let (h, after) = rest.split_once(']').ok_or_else(invalid)?;
+        let port = match after {
+            "" => None,
+            p => Some(p.strip_prefix(':').ok_or_else(invalid)?),
+        };
+        (h, port)
+    } else if s.matches(':').count() > 1 {
+        (s, None) // bare IPv6 address
+    } else {
+        match s.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (s, None),
+        }
+    };
+    let host_ok = !host.is_empty()
+        && host.len() <= 253
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+        && !host.starts_with(['-', '.']);
+    if !host_ok {
+        return Err(invalid());
+    }
+    let port = match port {
+        Some(p) => Some(p.parse::<u16>().ok().filter(|p| *p > 0).ok_or_else(invalid)?),
+        None => None,
+    };
+    Ok(match port {
+        Some(p) => crate::session::host_port(host, p),
+        None if host.contains(':') => format!("[{}]", host),
+        None => host.to_string(),
+    })
+}
+
+/// A value inside FreeRDP 3's comma-separated `/gateway:` options: quoted, with `\` and `"`
+/// escaped, so commas or quotes in it stay part of the value.
+fn freerdp_option_value(key: &str, value: &str) -> String {
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{}:{}\"", key, escaped)
+}
+
+/// Major version of a FreeRDP client (from the name of FreeRDP 3 binaries, otherwise `--version`).
+fn freerdp_major(binary: &str) -> u32 {
+    if binary.contains("freerdp3") {
+        return 3;
+    }
+    Command::new(binary)
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|o| {
+            let text = String::from_utf8_lossy(&o.stdout).to_string();
+            let v = text.split("version ").nth(1)?.trim().chars().next()?;
+            v.to_digit(10)
+        })
+        .unwrap_or(2)
+}
+
 /// Minimal .rdp file for mstsc: address + pre-filled user name (no password).
-fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, clipboard: bool) -> std::io::Result<std::path::PathBuf> {
+fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, clipboard: bool, gateway: Option<&RdpGatewayConfig>) -> std::io::Result<std::path::PathBuf> {
     let dir = std::env::temp_dir().join("RemoteFlow").join("mstsc");
     std::fs::create_dir_all(&dir)?;
     let safe_id: String = session_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
@@ -98,6 +187,13 @@ fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, cl
     // Clipboard as in the connection's RDP settings; local drives are never shared with the server
     content.push_str(&format!("redirectclipboard:i:{}\r\n", u8::from(clipboard)));
     content.push_str("redirectdrives:i:0\r\ndrivestoredirect:s:\r\n");
+    if let Some(gw) = gateway {
+        // Always through the gateway; mstsc asks for the gateway credentials itself (method
+        // chosen there), or reuses the RDP ones when the connection says so
+        content.push_str(&format!("gatewayhostname:s:{}\r\n", clean(&gw.host)));
+        content.push_str("gatewayusagemethod:i:1\r\ngatewayprofileusagemethod:i:1\r\ngatewaycredentialssource:i:4\r\n");
+        content.push_str(&format!("promptcredentialonce:i:{}\r\n", u8::from(gw.username.is_none())));
+    }
     std::fs::write(&path, content)?;
     Ok(path)
 }
@@ -175,7 +271,26 @@ pub fn spawn_rdp_session(
 
         // Through a jump host: a local port (kept open for the life of this thread) leads there
         let mut _jump_forward = None;
-        let (dial_host, dial_port) = match &config.jump {
+        // Through an RD Gateway the gateway reaches the server; a jump host is not used then
+        let gateway = match config.gateway.clone().map(|mut g| gateway_address(&g.host).map(|h| { g.host = h; g })).transpose() {
+            Ok(g) => g,
+            Err(e) => {
+                emit_log(format!("❌ {}", e));
+                let _ = app.emit(&format!("rdp-status-{}", sid), "error");
+                return;
+            }
+        };
+        if let Some(gw) = &gateway {
+            emit_log(tr!("🛡 Przez bramę RD Gateway {}", "🛡 Through the RD Gateway {}", gw.host));
+            if config.jump.is_some() {
+                emit_log(tr!(
+                    "ℹ️ Serwer pośredniczący SSH nie jest używany – połączenie idzie przez bramę RD.",
+                    "ℹ️ The SSH jump host is not used – the connection goes through the RD Gateway."
+                ).to_string());
+            }
+        }
+        let jump_used = if gateway.is_some() { None } else { config.jump.as_ref() };
+        let (dial_host, dial_port) = match jump_used {
             Some(jump) => {
                 let log_app = app.clone();
                 let log_event = format!("rdp-data-{}", sid);
@@ -220,7 +335,8 @@ pub fn spawn_rdp_session(
         }
 
         let (rdp_user, rdp_domain) = normalize_rdp_identity(&config.username, config.domain.as_deref());
-        let mut stdin_password: Option<String> = None;
+        // Lines for FreeRDP's /from-stdin prompts: the RDP password, then the gateway password
+        let mut stdin_lines: Option<Vec<zeroize::Zeroizing<String>>> = None;
 
         if binary.contains("freerdp") {
             cmd.arg(format!("/v:{}", crate::session::host_port(&dial_host, dial_port)));
@@ -230,11 +346,51 @@ pub fn spawn_rdp_session(
             // The password is never put on the command line (visible to every user via `ps`,
             // /proc/<pid>/cmdline). FreeRDP 2 and 3 read it from stdin with /from-stdin:force
             // ("Password:" prompt before connecting); it is written to the pipe after spawn.
-            stdin_password = Some(config.password.clone().unwrap_or_default());
+            let mut lines = vec![zeroize::Zeroizing::new(config.password.clone().unwrap_or_default())];
             cmd.arg("/from-stdin:force");
             if let Some(dom) = &rdp_domain {
                 cmd.arg(format!("/d:{}", dom));
             }
+            if let Some(gw) = &gateway {
+                // Own gateway credentials: user/domain as options, the password as the second
+                // stdin line (FreeRDP asks for it when it reaches the gateway). Without them
+                // FreeRDP uses the RDP credentials for the gateway.
+                let own = gw.username.as_deref().map(|u| normalize_rdp_identity(u, gw.domain.as_deref()));
+                if own.is_some() {
+                    match gw.password.as_deref().filter(|p| !p.is_empty()) {
+                        Some(p) => lines.push(zeroize::Zeroizing::new(p.to_string())),
+                        None => {
+                            emit_log(tr!(
+                                "❌ Brama RD ma osobne poświadczenia, ale nie zapisano jej hasła – uzupełnij je w ustawieniach RDP połączenia.",
+                                "❌ The RD Gateway has its own credentials, but no gateway password is saved – add it in the connection's RDP settings."
+                            ).to_string());
+                            let _ = app.emit(&format!("rdp-status-{}", sid), "error");
+                            return;
+                        }
+                    }
+                }
+                if freerdp_major(&binary) >= 3 {
+                    let mut opts = vec![format!("g:{}", gw.host)];
+                    if let Some((user, dom)) = &own {
+                        opts.push(freerdp_option_value("u", user));
+                        if let Some(d) = dom {
+                            opts.push(freerdp_option_value("d", d));
+                        }
+                    }
+                    opts.push("type:auto".into());
+                    cmd.arg(format!("/gateway:{}", opts.join(",")));
+                } else {
+                    cmd.arg(format!("/g:{}", gw.host));
+                    cmd.arg("/gt:auto");
+                    if let Some((user, dom)) = &own {
+                        cmd.arg(format!("/gu:{}", user));
+                        if let Some(d) = dom {
+                            cmd.arg(format!("/gd:{}", d));
+                        }
+                    }
+                }
+            }
+            stdin_lines = Some(lines);
             if let Some(embed) = &config.embed {
                 cmd.arg(format!("/parent-window:{}", embed.parent_xid));
                 cmd.arg(format!("/size:{}x{}", embed.width.max(320), embed.height.max(240)));
@@ -245,8 +401,10 @@ pub fn spawn_rdp_session(
             // The server identity lives in the vault (shared with the embedded client): on the
             // first connection the certificate is read here and remembered, so FreeRDP is pinned
             // to it from the start instead of keeping its own, separate TOFU store.
-            let mut pinned = config.certificate_fingerprint.clone();
-            if pinned.is_none() {
+            // Through a gateway FreeRDP checks two certificates (the gateway's and the server's);
+            // a pin applies to both, so it would always fail – FreeRDP's own TOFU store is used.
+            let mut pinned = if gateway.is_some() { None } else { config.certificate_fingerprint.clone() };
+            if pinned.is_none() && gateway.is_none() {
                 let jump = config.jump.as_deref().cloned();
                 match tauri::async_runtime::block_on(crate::session::rdp_proxy::probe_certificate(&config.host, config.port, jump)) {
                     Ok(fingerprint) => {
@@ -322,7 +480,7 @@ pub fn spawn_rdp_session(
             // mstsc has no command line switch for the user name: a temporary .rdp file pre-fills
             // DOMAIN\user in the login prompt (the password is never written to disk).
             let clipboard = config.rdp_settings.as_ref().is_none_or(|s| s.clipboard);
-            match write_mstsc_rdp_file(&sid, &dial_host, dial_port, &display_rdp_login(&rdp_user, rdp_domain.as_deref()), clipboard) {
+            match write_mstsc_rdp_file(&sid, &dial_host, dial_port, &display_rdp_login(&rdp_user, rdp_domain.as_deref()), clipboard, gateway.as_ref()) {
                 Ok(path) => {
                     cmd.arg(&path);
                     let cleanup = path.clone();
@@ -340,7 +498,7 @@ pub fn spawn_rdp_session(
 
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
-        cmd.stdin(if stdin_password.is_some() { Stdio::piped() } else { Stdio::null() });
+        cmd.stdin(if stdin_lines.is_some() { Stdio::piped() } else { Stdio::null() });
 
         let mut child = match cmd.spawn() {
             Ok(c) => {
@@ -358,13 +516,16 @@ pub fn spawn_rdp_session(
             }
         };
 
-        // Hand the password to FreeRDP through the pipe, then close it (EOF on any further prompt)
-        if let (Some(password), Some(mut stdin)) = (stdin_password.take(), child.stdin.take()) {
+        // Hand the password(s) to FreeRDP through the pipe, then close it (EOF on any further prompt)
+        if let (Some(lines), Some(mut stdin)) = (stdin_lines.take(), child.stdin.take()) {
             std::thread::spawn(move || {
                 use std::io::Write;
-                let mut line = zeroize::Zeroizing::new(password.into_bytes());
-                line.push(b'\n');
-                let _ = stdin.write_all(&line);
+                let mut data = zeroize::Zeroizing::new(Vec::new());
+                for line in &lines {
+                    data.extend_from_slice(line.as_bytes());
+                    data.push(b'\n');
+                }
+                let _ = stdin.write_all(&data);
                 let _ = stdin.flush();
             });
         }
@@ -391,10 +552,13 @@ pub fn spawn_rdp_session(
             session_id: sid.clone(), connection_id: config.connection_id.clone(),
             embedded: config.embed.is_some(),
         };
+        let through_gateway = gateway.is_some();
         if let Some(err) = stderr {
             std::thread::spawn(move || {
                 let reader = BufReader::new(err);
-                let mut reported = false;
+                // Through a gateway the certificate is FreeRDP's own business (its TOFU store, two
+                // certificates) – the dialog for the server's pinned certificate does not apply
+                let mut reported = through_gateway;
                 for line in reader.lines().flatten() {
                     if !reported && is_certificate_error(&line) {
                         reported = true;
@@ -478,6 +642,46 @@ fn freerdp_certificate_arg(fingerprint: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_addresses() {
+        assert_eq!(gateway_address(" gw.example.com ").unwrap(), "gw.example.com");
+        assert_eq!(gateway_address("gw.example.com:8443").unwrap(), "gw.example.com:8443");
+        assert_eq!(gateway_address("10.0.0.5:443").unwrap(), "10.0.0.5:443");
+        assert_eq!(gateway_address("[2001:db8::1]:443").unwrap(), "[2001:db8::1]:443");
+        assert_eq!(gateway_address("2001:db8::1").unwrap(), "[2001:db8::1]");
+        for bad in ["", "gw example", "gw,u:x", "gw\r\nfull address:s:evil", "gw:0", "gw:99999", "gw:abc", "\"gw\"", "https://gw", "-gw"] {
+            assert!(gateway_address(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn mstsc_file_goes_through_the_gateway() {
+        let gw = RdpGatewayConfig { host: "gw.example.com:443".into(), username: None, domain: None, password: None };
+        let path = write_mstsc_rdp_file("t-gw-same", "srv.local", 3389, "DOM\\jan", true, Some(&gw)).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.contains("full address:s:srv.local:3389\r\n"));
+        assert!(text.contains("gatewayhostname:s:gw.example.com:443\r\n"));
+        assert!(text.contains("gatewayusagemethod:i:1\r\n"));
+        assert!(text.contains("promptcredentialonce:i:1\r\n"));
+        let mut own = gw.clone();
+        own.username = Some("gwuser".into());
+        let path = write_mstsc_rdp_file("t-gw-own", "srv.local", 3389, "", true, Some(&own)).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.contains("promptcredentialonce:i:0\r\n"));
+        let path = write_mstsc_rdp_file("t-gw-none", "srv.local", 3389, "", true, None).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(!text.contains("gateway"));
+    }
+
+    #[test]
+    fn gateway_option_values_are_quoted() {
+        assert_eq!(freerdp_option_value("u", "jan"), "\"u:jan\"");
+        assert_eq!(freerdp_option_value("u", r#"a,b"c\d"#), r#""u:a,b\"c\\d""#);
+    }
 
     #[test]
     fn freerdp_logoff_is_not_an_error() {

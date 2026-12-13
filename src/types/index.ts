@@ -20,7 +20,23 @@ export interface RdpSettings {
   clipboard: boolean;
   /** Embedded client: classic graphics instead of the graphics pipeline (GFX). */
   legacyGraphics?: boolean;
+  /** Remote Desktop Gateway; missing or disabled = direct connection. */
+  gateway?: RdpGateway;
 }
+
+export interface RdpGateway {
+  enabled: boolean;
+  /** host or host:port (default port 443) */
+  host: string;
+  /** true: the gateway gets the RDP credentials; false: username/domain below + own password */
+  sameCredentials: boolean;
+  username?: string;
+  domain?: string;
+}
+
+/** The connection goes through an RD Gateway. */
+export const usesRdpGateway = (settings?: RdpSettings | null): boolean =>
+  !!settings?.gateway?.enabled && !!settings.gateway.host?.trim();
 
 export interface Credential {
   id: string;
@@ -52,6 +68,8 @@ export interface Connection {
   sshAuthType: SshAuthType;
   privateKeyEncrypted?: string;
   privateKeyPassphraseEncrypted?: string;
+  /** RD Gateway password (gateway with its own credentials). */
+  rdpGatewayPasswordEncrypted?: string;
   certificateContent?: string;
   keyFilePath?: string | null;
   /** SSH certificate file, read at every connection (takes precedence over certificateContent). */

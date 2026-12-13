@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.25.0 – brama RD (Remote Desktop Gateway) dla połączeń RDP
+
+### Dodane
+- **Brama RD (Remote Desktop Gateway) dla połączeń RDP** (ustawienia RDP połączenia): adres bramy osobno od serwera, te same poświadczenia co do RDP albo osobne poświadczenia bramy (użytkownik, domena, hasło zaszyfrowane w sejfie, eksportowane i przeszyfrowywane jak pozostałe sekrety). Przy wyłączonej bramie połączenie idzie bezpośrednio. Sesje przez bramę otwierają się w kliencie systemowym – Windows: `mstsc` (sam pyta o poświadczenia bramy), Linux: FreeRDP 2 / 3 w osobnym oknie albo w oknie aplikacji; hasła trafiają do FreeRDP przez potok, nigdy w wierszu poleceń. Wbudowany klient nie obsługuje bram. Serwer pośredniczący SSH nie jest używany razem z bramą.
+
 ## 1.24.2 – bez szarego ekranu po połączeniu RDP
 
 ### Poprawione

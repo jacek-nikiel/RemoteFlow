@@ -16,7 +16,7 @@ import {
   Columns2,
   Rows2,
 } from 'lucide-react';
-import { Connection, Group, SessionInfo, WorkspaceLayout } from '../../types';
+import { Connection, Group, SessionInfo, usesRdpGateway, WorkspaceLayout } from '../../types';
 import { SessionSwitcher } from './SessionSwitcher';
 import { TAB_DRAG_EVENT, TabDragDetail } from '../../utils/tabDrag';
 import { tn, useT } from '../../i18n';
@@ -31,6 +31,9 @@ const loadSshTerminal = () => import('./SshTerminal');
 const loadRdpViewer = () => import('./RdpViewer');
 const SshTerminal = lazy(() => loadSshTerminal().then((m) => ({ default: m.SshTerminal })));
 const RdpViewer = lazy(() => loadRdpViewer().then((m) => ({ default: m.RdpViewer })));
+const GatewayRdpViewer = lazy(() =>
+  import('./GatewayRdpViewer').then((m) => ({ default: m.GatewayRdpViewer }))
+);
 const FreeRdpEmbedViewer = lazy(() =>
   import('./FreeRdpEmbedViewer').then((m) => ({ default: m.FreeRdpEmbedViewer }))
 );
@@ -643,6 +646,9 @@ export const Workspace: React.FC<Props> = ({
                     <ViewerLoading label={t('Ładowanie silnika RDP...')} />
                   ) : embeddedFreeRdp ? (
                     <FreeRdpEmbedViewer session={session} isActive={isVisible} />
+                  ) : usesRdpGateway(session.rdpSettings) ? (
+                    // The embedded web client has no RD Gateway support: the system client
+                    <GatewayRdpViewer session={session} isActive={isVisible} />
                   ) : (
                     <RdpViewer session={session} isActive={isVisible} />
                   )}

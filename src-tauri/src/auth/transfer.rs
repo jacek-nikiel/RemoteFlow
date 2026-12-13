@@ -93,6 +93,7 @@ pub(crate) fn vault_export_impl(export_password: Option<String>, allow_plaintext
         clean.private_key_encrypted = decrypt_opt(key, &conn.private_key_encrypted).map_err(ctx)?;
         clean.private_key_passphrase_encrypted =
             decrypt_opt(key, &conn.private_key_passphrase_encrypted).map_err(ctx)?;
+        clean.rdp_gateway_password_encrypted = decrypt_opt(key, &conn.rdp_gateway_password_encrypted).map_err(ctx)?;
         clean_connections.push(clean);
     }
     let mut clean_credentials = Vec::with_capacity(vault.credentials.len());
@@ -123,7 +124,7 @@ pub(crate) fn vault_export_impl(export_password: Option<String>, allow_plaintext
         {
             use zeroize::Zeroize;
             for c in &mut decrypted_data.connections {
-                for secret in [&mut c.password_encrypted, &mut c.private_key_encrypted, &mut c.private_key_passphrase_encrypted].into_iter().flatten() {
+                for secret in [&mut c.password_encrypted, &mut c.private_key_encrypted, &mut c.private_key_passphrase_encrypted, &mut c.rdp_gateway_password_encrypted].into_iter().flatten() {
                     secret.zeroize();
                 }
             }

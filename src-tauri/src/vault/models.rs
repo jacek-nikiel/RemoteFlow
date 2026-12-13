@@ -37,6 +37,32 @@ pub struct RdpSettings {
     /// Embedded client: classic bitmap graphics instead of the graphics pipeline (RDPEGFX)
     #[serde(rename = "legacyGraphics", default, skip_serializing_if = "Option::is_none")]
     pub legacy_graphics: Option<bool>,
+    /// Remote Desktop Gateway (RD Gateway) the connection goes through; None / disabled = direct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<RdpGateway>,
+}
+
+/// RD Gateway of an RDP connection. Its password (separate credentials) is kept encrypted in
+/// `Connection::rdp_gateway_password_encrypted`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct RdpGateway {
+    pub enabled: bool,
+    /// Gateway host name, optionally with ":port" (default 443)
+    pub host: String,
+    /// true: the gateway gets the RDP credentials of the connection; false: its own below
+    #[serde(rename = "sameCredentials", default = "default_true")]
+    pub same_credentials: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+}
+
+impl RdpGateway {
+    /// The gateway is used: switched on and a host given.
+    pub fn active(&self) -> bool {
+        self.enabled && !self.host.trim().is_empty()
+    }
 }
 
 impl Default for RdpSettings {
@@ -49,6 +75,7 @@ impl Default for RdpSettings {
             sound: false,
             clipboard: true,
             legacy_graphics: None,
+            gateway: None,
         }
     }
 }
@@ -119,6 +146,9 @@ pub struct Connection {
     pub port_forwarding: Vec<PortForwardRule>,
     #[serde(rename = "rdpSettings")]
     pub rdp_settings: Option<RdpSettings>,
+    /// RD Gateway password when the gateway has its own credentials (see `RdpGateway`)
+    #[serde(rename = "rdpGatewayPasswordEncrypted", default, skip_serializing_if = "Option::is_none")]
+    pub rdp_gateway_password_encrypted: Option<String>,
     pub tags: Vec<String>,
     pub notes: Option<String>,
     /// RDP: local folder for files exchanged with the remote session (empty = system Downloads).

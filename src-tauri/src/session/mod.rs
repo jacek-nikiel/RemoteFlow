@@ -198,6 +198,8 @@ struct ResolvedConnection {
     private_key: Option<String>,
     passphrase: Option<String>,
     rdp_fingerprint: Option<String>,
+    /// RD Gateway password (only when the gateway has its own credentials)
+    gateway_password: Option<String>,
 }
 
 /// The secrets are wiped from memory with the resolved connection (copies made from it for a
@@ -205,7 +207,7 @@ struct ResolvedConnection {
 impl Drop for ResolvedConnection {
     fn drop(&mut self) {
         use zeroize::Zeroize;
-        for secret in [&mut self.password, &mut self.private_key, &mut self.passphrase] {
+        for secret in [&mut self.password, &mut self.private_key, &mut self.passphrase, &mut self.gateway_password] {
             if let Some(s) = secret {
                 s.zeroize();
             }
@@ -284,6 +286,7 @@ fn resolve_connection(auth_state: &AuthState, connection_id: &str) -> Result<Res
             password,
             private_key: None,
             passphrase: None,
+            gateway_password: None,
             conn,
         });
     }
@@ -357,8 +360,13 @@ fn resolve_connection_data(vault: &crate::vault::models::VaultData, key: &[u8; 3
         }
     }
     conn.certificate_content = certificate;
+    let gateway_password = match conn.rdp_settings.as_ref().and_then(|s| s.gateway.as_ref()) {
+        Some(gw) if conn.protocol == "rdp" && gw.active() && !gw.same_credentials => decrypt_opt(key, &conn.rdp_gateway_password_encrypted)?,
+        _ => None,
+    };
 
     Ok(ResolvedConnection {
+        gateway_password,
         rdp_fingerprint: vault.metadata.known_hosts.get(&known_hosts::host_id("rdp", &conn.host, conn.port)).cloned(),
         conn,
         username,

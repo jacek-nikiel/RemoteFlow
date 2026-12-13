@@ -85,6 +85,7 @@ fn build(protocol: &str, host: &str, port: u16, username: &str, ssh_auth_type: &
         jump_host_id: None,
         port_forwarding: Vec::new(),
         rdp_settings: None,
+        rdp_gateway_password_encrypted: None,
         tags: Vec::new(),
         notes: None,
         default_download_dir: None,

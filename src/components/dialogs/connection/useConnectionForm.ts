@@ -8,7 +8,7 @@ import { isValidPort, isValidRdpSize, MAX_PORT, MAX_RDP_SIZE, MIN_RDP_SIZE } fro
 export interface ConnectionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (connection: Connection, rawPassword?: string, rawKey?: string, rawPassphrase?: string) => Promise<void>;
+  onSave: (connection: Connection, rawPassword?: string, rawKey?: string, rawPassphrase?: string, rawGatewayPassword?: string) => Promise<void>;
   editingConnection: Connection | null;
   groups: Group[];
   credentials: Credential[];
@@ -22,6 +22,16 @@ export interface ConnectionModalProps {
 }
 
 /** State and actions of the connection form (ConnectionModal and its tabs). */
+/** RD Gateway address: host name or IP address, optionally ":port" (the backend checks it again). */
+export function isValidGatewayAddress(raw: string): boolean {
+  const s = raw.trim();
+  const m = /^(?:\[([0-9a-fA-F:.]+)\]|([A-Za-z0-9_][A-Za-z0-9._-]*)|([0-9a-fA-F:]+:[0-9a-fA-F:.]*))(?::(\d{1,5}))?$/.exec(s);
+  if (!m) return false;
+  if (m[3] && m[4]) return false; // bare IPv6 with a port is ambiguous
+  const port = m[4] ? Number(m[4]) : 443;
+  return port >= 1 && port <= 65535 && s.length <= 260;
+}
+
 export function useConnectionForm({
   isOpen,
   onClose,
@@ -78,6 +88,14 @@ export function useConnectionForm({
   const [rdpSound, setRdpSound] = useState(false);
   const [rdpClipboard, setRdpClipboard] = useState(true);
   const [rdpLegacyGraphics, setRdpLegacyGraphics] = useState(false);
+  // RD Gateway
+  const [gwEnabled, setGwEnabled] = useState(false);
+  const [gwHost, setGwHost] = useState('');
+  const [gwSameCredentials, setGwSameCredentials] = useState(true);
+  const [gwUsername, setGwUsername] = useState('');
+  const [gwDomain, setGwDomain] = useState('');
+  /** New gateway password typed in the form ('' = keep the saved one) */
+  const [gwPassword, setGwPassword] = useState('');
 
   // Tags & notes
   const [tagsInput, setTagsInput] = useState('');
@@ -120,6 +138,13 @@ export function useConnectionForm({
         setRdpClipboard(editingConnection.rdpSettings.clipboard);
         setRdpLegacyGraphics(!!editingConnection.rdpSettings.legacyGraphics);
       }
+      const gw = editingConnection.rdpSettings?.gateway;
+      setGwEnabled(!!gw?.enabled);
+      setGwHost(gw?.host || '');
+      setGwSameCredentials(gw?.sameCredentials ?? true);
+      setGwUsername(gw?.username || '');
+      setGwDomain(gw?.domain || '');
+      setGwPassword('');
       setTagsInput(editingConnection.tags.join(', '));
       setNotes(editingConnection.notes || '');
       const isSsh = editingConnection.protocol === 'ssh';
@@ -155,6 +180,12 @@ export function useConnectionForm({
       setRdpSound(false);
       setRdpClipboard(true);
       setRdpLegacyGraphics(false);
+      setGwEnabled(false);
+      setGwHost('');
+      setGwSameCredentials(true);
+      setGwUsername('');
+      setGwDomain('');
+      setGwPassword('');
       setTagsInput('');
       setNotes('');
       setDefaultDownloadDir('');
@@ -301,6 +332,19 @@ export function useConnectionForm({
       return;
     }
 
+    if (protocol === 'rdp' && gwEnabled) {
+      if (!isValidGatewayAddress(gwHost)) {
+        setError(t('Podaj adres bramy RD: nazwę hosta lub adres IP, opcjonalnie z portem (np. brama.firma.pl:443).'));
+        setActiveTab('rdp');
+        return;
+      }
+      if (!gwSameCredentials && !gwUsername.trim()) {
+        setError(t('Podaj użytkownika bramy RD albo wybierz te same poświadczenia co do RDP.'));
+        setActiveTab('rdp');
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -333,7 +377,18 @@ export function useConnectionForm({
           sound: rdpSound,
           clipboard: rdpClipboard,
           legacyGraphics: rdpLegacyGraphics || undefined,
+          // Kept while switched off too, so the settings are there when it is switched on again
+          gateway: gwEnabled || gwHost.trim()
+            ? {
+                enabled: gwEnabled,
+                host: gwHost.trim(),
+                sameCredentials: gwSameCredentials,
+                username: gwSameCredentials ? undefined : gwUsername.trim() || undefined,
+                domain: gwSameCredentials ? undefined : gwDomain.trim() || undefined,
+              }
+            : undefined,
         } : undefined,
+        rdpGatewayPasswordEncrypted: editingConnection ? editingConnection.rdpGatewayPasswordEncrypted : undefined,
         tags: tagsInput.split(',').map(t => t.trim()).filter(Boolean),
         notes: notes.trim() || undefined,
         defaultDownloadDir: protocol === 'rdp' ? defaultDownloadDir.trim() || undefined : undefined,
@@ -347,7 +402,8 @@ export function useConnectionForm({
         conn,
         password ? password : undefined,
         privateKey ? privateKey : undefined,
-        promptKeyPassphrase ? '' : (passphrase ? passphrase : undefined)
+        promptKeyPassphrase ? '' : (passphrase ? passphrase : undefined),
+        gwPassword ? gwPassword : undefined
       );
 
       onClose();
@@ -435,6 +491,18 @@ export function useConnectionForm({
     rdpClipboard,
     rdpLegacyGraphics,
     setRdpLegacyGraphics,
+    gwEnabled,
+    setGwEnabled,
+    gwHost,
+    setGwHost,
+    gwSameCredentials,
+    setGwSameCredentials,
+    gwUsername,
+    setGwUsername,
+    gwDomain,
+    setGwDomain,
+    gwPassword,
+    setGwPassword,
     setRdpClipboard,
     tagsInput,
     setTagsInput,

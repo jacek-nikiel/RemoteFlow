@@ -55,8 +55,8 @@ pub(crate) fn vault_reveal_password_impl(connection_id: &str, state: &AuthState)
 }
 
 #[tauri::command]
-pub fn vault_save_connection(connection: Connection, raw_password: Option<String>, raw_private_key: Option<String>, raw_passphrase: Option<String>, state: tauri::State<'_, AuthState>) -> Result<Connection, String> {
-    vault_save_connection_impl(connection, raw_password, raw_private_key, raw_passphrase, &state)
+pub fn vault_save_connection(connection: Connection, raw_password: Option<String>, raw_private_key: Option<String>, raw_passphrase: Option<String>, raw_gateway_password: Option<String>, state: tauri::State<'_, AuthState>) -> Result<Connection, String> {
+    vault_save_connection_with_gateway(connection, raw_password, raw_private_key, raw_passphrase, raw_gateway_password, &state)
 }
 
 #[tauri::command]
@@ -95,13 +95,34 @@ pub(crate) fn vault_set_connection_password_impl(connection_id: &str, password: 
     })
 }
 
-pub(crate) fn vault_save_connection_impl(mut connection: Connection, raw_password: Option<String>, raw_private_key: Option<String>, raw_passphrase: Option<String>, state: &AuthState) -> Result<Connection, String> {
+#[cfg(test)]
+pub(crate) fn vault_save_connection_impl(connection: Connection, raw_password: Option<String>, raw_private_key: Option<String>, raw_passphrase: Option<String>, state: &AuthState) -> Result<Connection, String> {
+    vault_save_connection_with_gateway(connection, raw_password, raw_private_key, raw_passphrase, None, state)
+}
+
+pub(crate) fn vault_save_connection_with_gateway(mut connection: Connection, raw_password: Option<String>, raw_private_key: Option<String>, raw_passphrase: Option<String>, raw_gateway_password: Option<String>, state: &AuthState) -> Result<Connection, String> {
     let mgr = lock_auth(&state)?;
     let key = mgr.unlocked_key()?;
 
     seal_raw(key, raw_password, &mut connection.password_encrypted)?;
     seal_raw(key, raw_private_key, &mut connection.private_key_encrypted)?;
     seal_raw(key, raw_passphrase, &mut connection.private_key_passphrase_encrypted)?;
+    seal_raw(key, raw_gateway_password, &mut connection.rdp_gateway_password_encrypted)?;
+    // A stored gateway password only where the gateway has its own credentials
+    let own_gateway_credentials = connection.protocol == "rdp"
+        && connection.rdp_settings.as_ref().and_then(|s| s.gateway.as_ref()).is_some_and(|g| !g.same_credentials);
+    if !own_gateway_credentials {
+        connection.rdp_gateway_password_encrypted = None;
+    }
+    // Blank gateway fields are dropped; a gateway without a host is not kept switched on
+    if let Some(gw) = connection.rdp_settings.as_mut().and_then(|s| s.gateway.as_mut()) {
+        gw.host = gw.host.trim().to_string();
+        gw.username = gw.username.take().map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+        gw.domain = gw.domain.take().map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+        if gw.host.is_empty() {
+            gw.enabled = false;
+        }
+    }
 
     let now = chrono::Utc::now().to_rfc3339();
     connection.updated_at = now.clone();

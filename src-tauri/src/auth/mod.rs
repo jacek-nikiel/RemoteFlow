@@ -225,7 +225,8 @@ fn seal_imported(key: &[u8; 32], field: &mut Option<String>, may_be_ciphertext: 
 fn seal_connection(key: &[u8; 32], conn: &mut Connection, may_be_ciphertext: bool) -> Result<(), String> {
     seal_imported(key, &mut conn.password_encrypted, may_be_ciphertext)?;
     seal_imported(key, &mut conn.private_key_encrypted, may_be_ciphertext)?;
-    seal_imported(key, &mut conn.private_key_passphrase_encrypted, may_be_ciphertext)
+    seal_imported(key, &mut conn.private_key_passphrase_encrypted, may_be_ciphertext)?;
+    seal_imported(key, &mut conn.rdp_gateway_password_encrypted, may_be_ciphertext)
 }
 
 fn seal_credential(key: &[u8; 32], cred: &mut Credential, may_be_ciphertext: bool) -> Result<(), String> {
@@ -727,6 +728,7 @@ pub(crate) fn vault_change_master_password_impl(current_password: &str, new_pass
             reencrypt_field(&old_key, &new_key, &mut conn.password_encrypted)?;
             reencrypt_field(&old_key, &new_key, &mut conn.private_key_encrypted)?;
             reencrypt_field(&old_key, &new_key, &mut conn.private_key_passphrase_encrypted)?;
+            reencrypt_field(&old_key, &new_key, &mut conn.rdp_gateway_password_encrypted)?;
         }
         for cred in vault.credentials.iter_mut() {
             reencrypt_field(&old_key, &new_key, &mut cred.password_encrypted)?;

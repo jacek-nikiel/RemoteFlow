@@ -905,7 +905,8 @@ const t = useT();
     conn: Connection,
     rawPassword?: string,
     rawKey?: string,
-    rawPassphrase?: string
+    rawPassphrase?: string,
+    rawGatewayPassword?: string
   ) => {
     // The backend can lock between the last UI event and this submit. Reconcile
     // the lock screen without closing the editor or throwing away its draft.
@@ -916,7 +917,7 @@ const t = useT();
     }
     let saved: Connection;
     try {
-      saved = await api.saveConnection(conn, rawPassword, rawKey, rawPassphrase);
+      saved = await api.saveConnection(conn, rawPassword, rawKey, rawPassphrase, rawGatewayPassword);
     } catch (error) {
       // Also cover a lock arriving after the status check but before the write.
       const latest = await api.getStatus().catch(() => null);

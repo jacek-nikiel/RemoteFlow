@@ -371,7 +371,8 @@ export const api = {
     connection: Connection,
     rawPassword?: string,
     rawPrivateKey?: string,
-    rawPassphrase?: string
+    rawPassphrase?: string,
+    rawGatewayPassword?: string
   ): Promise<Connection> {
     if (isTauri()) {
       return await invoke<Connection>('vault_save_connection', {
@@ -379,6 +380,7 @@ export const api = {
         rawPassword: rawPassword || null,
         rawPrivateKey: rawPrivateKey || null,
         rawPassphrase: rawPassphrase || null,
+        rawGatewayPassword: rawGatewayPassword || null,
       });
     }
     const idx = mockConnections.findIndex(c => c.id === connection.id);

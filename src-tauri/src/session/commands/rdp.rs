@@ -39,7 +39,20 @@ fn rdp_config_from(
     embed: Option<rdp::EmbedTarget>,
     jump: Option<Box<crate::session::ssh::JumpHost>>,
 ) -> rdp::RdpConnectionConfig {
+    let gateway = resolved
+        .conn
+        .rdp_settings
+        .as_ref()
+        .and_then(|s| s.gateway.clone())
+        .filter(|g| g.active())
+        .map(|g| rdp::RdpGatewayConfig {
+            host: g.host.trim().to_string(),
+            username: (!g.same_credentials).then(|| g.username.clone().unwrap_or_default()),
+            domain: if g.same_credentials { None } else { g.domain.clone() },
+            password: resolved.gateway_password.take(),
+        });
     rdp::RdpConnectionConfig {
+        gateway,
         connection_id: resolved.conn.id.clone(),
         certificate_fingerprint: resolved.rdp_fingerprint.take(),
         title,

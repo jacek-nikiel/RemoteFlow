@@ -637,6 +637,45 @@ mod lifecycle_tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// RD Gateway password: stored encrypted only for a gateway with its own credentials,
+    /// exported with the other secrets and re-encrypted with a new Master Password.
+    #[test]
+    fn rdp_gateway_password_is_a_vault_secret() {
+        use crate::vault::models::{RdpGateway, RdpSettings};
+        let _serial = TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let path = get_vault_path();
+        let _ = std::fs::remove_file(&path);
+        let state: AuthState = Mutex::new(AuthManager::new());
+        vault_init_impl("password123", &state).unwrap();
+        let mut c = conn("gw1", "10.0.0.9");
+        c.protocol = "rdp".into();
+        c.rdp_settings = Some(RdpSettings {
+            gateway: Some(RdpGateway { enabled: true, host: " gw.example.com:443 ".into(), same_credentials: false, username: Some(" gwuser ".into()), domain: Some("".into()) }),
+            ..RdpSettings::default()
+        });
+        let saved = crate::auth::vault_cmds::vault_save_connection_with_gateway(c.clone(), Some("s3cret".into()), None, None, Some("gw-pass".into()), &state).unwrap();
+        let gw = saved.rdp_settings.as_ref().unwrap().gateway.clone().unwrap();
+        assert_eq!((gw.host.as_str(), gw.username.as_deref(), gw.domain.as_deref()), ("gw.example.com:443", Some("gwuser"), None));
+        let enc = saved.rdp_gateway_password_encrypted.clone().unwrap();
+        assert!(!raw_file().contains("gw-pass"));
+        let key = lock_auth(&state).unwrap().unlocked_key().unwrap().clone();
+        assert_eq!(decrypt_string(&key, &enc).unwrap(), "gw-pass");
+
+        // Master Password change re-encrypts it
+        vault_change_master_password_impl("password123", "newpassword9", &state).unwrap();
+        let key = lock_auth(&state).unwrap().unlocked_key().unwrap().clone();
+        let v = load_vault_verified(&key).unwrap();
+        let stored = v.connections.iter().find(|c| c.id == "gw1").unwrap();
+        assert_eq!(decrypt_string(&key, stored.rdp_gateway_password_encrypted.as_ref().unwrap()).unwrap(), "gw-pass");
+
+        // Same credentials as RDP: no separate gateway password is kept
+        let mut same = stored.clone();
+        same.rdp_settings.as_mut().unwrap().gateway.as_mut().unwrap().same_credentials = true;
+        let saved = crate::auth::vault_cmds::vault_save_connection_with_gateway(same, None, None, None, None, &state).unwrap();
+        assert!(saved.rdp_gateway_password_encrypted.is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
     static TEST_SERIAL: Mutex<()> = Mutex::new(());
 
     fn vault_lock(state: &AuthState) {

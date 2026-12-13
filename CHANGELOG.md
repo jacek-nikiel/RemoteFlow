@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.25.0 – RD Gateway (Remote Desktop Gateway) for RDP connections
+
+### Added
+- **RD Gateway (Remote Desktop Gateway) for RDP connections** (RDP settings of a connection): gateway address separate from the server, the RDP credentials reused or separate gateway credentials (user, domain, password stored encrypted in the vault, exported and re-encrypted like other secrets). With the gateway switched off the connection goes directly. Gateway sessions open in the system client – Windows: `mstsc` (it asks for the gateway credentials itself), Linux: FreeRDP 2 / 3 in its own window or inside the app window; the passwords go to FreeRDP through a pipe, never on the command line. The embedded client has no gateway support. A jump host is not used together with a gateway.
+
 ## 1.24.2 – no grey screen after connecting to RDP
 
 ### Fixed

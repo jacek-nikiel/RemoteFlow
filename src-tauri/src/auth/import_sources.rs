@@ -362,6 +362,7 @@ pub fn import_apply(
                 jump_host_id: c.jump.as_ref().and_then(|j| ids.get(j).cloned()),
                 port_forwarding: c.forwards.clone(),
                 rdp_settings: None,
+                rdp_gateway_password_encrypted: None,
                 tags: Vec::new(),
                 notes: None,
                 default_download_dir: None,
