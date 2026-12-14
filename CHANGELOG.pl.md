@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## Niewydane (trafi do kolejnej wersji)
+
+### Dodane
+- **Stała rozdzielczość połączeń RDP** (ustawienia RDP połączenia: „Dopasuj do okna (Auto)” albo „Stała rozdzielczość”): przy stałej rozdzielczości wbudowany klient startuje z szerokością × wysokością z połączenia i skaluje obraz do okna (także rozmiary spoza listy w pasku sesji); tak samo FreeRDP w oknie aplikacji (Linux – skalowanie podąża za rozmiarem okna); `mstsc` otwiera okno tego rozmiaru. Dotąd wbudowany klient zawsze startował w trybie Auto, więc np. na ekranie 4K pulpit miał pełną rozdzielczość ekranu, choć ustawiono 1920 × 1080. Zapisane wcześniej połączenia zostają w trybie Auto.
+
 ## 1.25.0 – brama RD (Remote Desktop Gateway) dla połączeń RDP
 
 ### Dodane

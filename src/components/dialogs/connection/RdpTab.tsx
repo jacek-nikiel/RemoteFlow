@@ -9,12 +9,46 @@ const inputClass =
 /** RDP settings tab: resolution, domain, clipboard, sound, RD Gateway. */
 export const RdpTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
   const t = useT();
-  const { rdpWidth, setRdpWidth, rdpHeight, setRdpHeight, rdpSound, setRdpSound, rdpClipboard, setRdpClipboard, rdpLegacyGraphics, setRdpLegacyGraphics } = f;
+  const { rdpWidth, setRdpWidth, rdpHeight, setRdpHeight, rdpSound, setRdpSound, rdpClipboard, setRdpClipboard, rdpLegacyGraphics, setRdpLegacyGraphics, rdpAutoResolution, setRdpAutoResolution } = f;
   const { gwEnabled, setGwEnabled, gwHost, setGwHost, gwSameCredentials, setGwSameCredentials, gwUsername, setGwUsername, gwDomain, setGwDomain, gwPassword, setGwPassword } = f;
   const savedGatewayPassword = !!f.editingConnection?.rdpGatewayPasswordEncrypted;
   return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold text-slate-300">{t('Rozdzielczość')}</span>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="radio"
+              name="rdp-resolution-mode"
+              checked={rdpAutoResolution}
+              onChange={() => setRdpAutoResolution(true)}
+              className="mt-0.5 h-3.5 w-3.5 border-slate-700 bg-slate-800 text-cyan-500 focus:ring-0"
+            />
+            <span className="text-xs text-slate-300">
+              {t('Dopasuj do okna (Auto)')}
+              <span className="block text-[10px] text-slate-500">
+                {t('Pulpit ma rozmiar zakładki i zmienia się razem z nią; na ekranach o dużej gęstości (np. 4K ze skalowaniem) w pełnej rozdzielczości ekranu.')}
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="radio"
+              name="rdp-resolution-mode"
+              checked={!rdpAutoResolution}
+              onChange={() => setRdpAutoResolution(false)}
+              className="mt-0.5 h-3.5 w-3.5 border-slate-700 bg-slate-800 text-cyan-500 focus:ring-0"
+            />
+            <span className="text-xs text-slate-300">
+              {t('Stała rozdzielczość')}
+              <span className="block text-[10px] text-slate-500">
+                {t('Pulpit ma podany rozmiar, a obraz jest skalowany do okna. Inną rozdzielczość można wybrać w pasku sesji.')}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className={`grid grid-cols-2 gap-4 ${rdpAutoResolution ? 'opacity-50' : ''}`}>
           <div>
             <label className="block text-xs font-semibold text-slate-300">
               {t('Szerokość (px)')}
@@ -25,6 +59,7 @@ export const RdpTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
               max={MAX_RDP_SIZE}
               step={1}
               value={rdpWidth || ''}
+              disabled={rdpAutoResolution}
               onChange={(e) => setRdpWidth(clampTyped(e.target.value, MAX_RDP_SIZE))}
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
             />
@@ -39,6 +74,7 @@ export const RdpTab: React.FC<{ f: ConnectionForm }> = ({ f }) => {
               max={MAX_RDP_SIZE}
               step={1}
               value={rdpHeight || ''}
+              disabled={rdpAutoResolution}
               onChange={(e) => setRdpHeight(clampTyped(e.target.value, MAX_RDP_SIZE))}
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
             />

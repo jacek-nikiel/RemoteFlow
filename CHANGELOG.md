@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## Unreleased
+
+### Added
+- **Fixed resolution for RDP connections** (RDP settings of a connection: "Fit to window (Auto)" or "Fixed resolution"): with a fixed resolution the embedded client starts with the width × height of the connection and scales the picture to the window (also sizes that are not in the toolbar list); FreeRDP inside the app window (Linux) does the same (smart sizing, following the window size); `mstsc` opens a window of that size. Previously the embedded client always started in Auto, so e.g. on a 4K screen the desktop had the full screen resolution although 1920 × 1080 was set. Connections saved before keep Auto.
+
 ## 1.25.0 – RD Gateway (Remote Desktop Gateway) for RDP connections
 
 ### Added

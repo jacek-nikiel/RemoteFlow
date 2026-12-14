@@ -172,8 +172,14 @@ fn freerdp_major(binary: &str) -> u32 {
         .unwrap_or(2)
 }
 
+/// The connection's fixed resolution ("Fixed resolution" in its RDP settings), None for Auto.
+pub(crate) fn fixed_rdp_size(settings: Option<&RdpSettings>) -> Option<(u32, u32)> {
+    let s = settings?;
+    (s.auto_resolution == Some(false) && (200..=8192).contains(&s.width) && (200..=8192).contains(&s.height)).then_some((s.width, s.height))
+}
+
 /// Minimal .rdp file for mstsc: address + pre-filled user name (no password).
-fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, clipboard: bool, gateway: Option<&RdpGatewayConfig>) -> std::io::Result<std::path::PathBuf> {
+fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, clipboard: bool, gateway: Option<&RdpGatewayConfig>, fixed_size: Option<(u32, u32)>) -> std::io::Result<std::path::PathBuf> {
     let dir = std::env::temp_dir().join("RemoteFlow").join("mstsc");
     std::fs::create_dir_all(&dir)?;
     let safe_id: String = session_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
@@ -187,6 +193,10 @@ fn write_mstsc_rdp_file(session_id: &str, host: &str, port: u16, login: &str, cl
     // Clipboard as in the connection's RDP settings; local drives are never shared with the server
     content.push_str(&format!("redirectclipboard:i:{}\r\n", u8::from(clipboard)));
     content.push_str("redirectdrives:i:0\r\ndrivestoredirect:s:\r\n");
+    // "Fixed resolution" in the connection: a window of that desktop size (otherwise mstsc's own)
+    if let Some((w, h)) = fixed_size {
+        content.push_str(&format!("screen mode id:i:1\r\ndesktopwidth:i:{w}\r\ndesktopheight:i:{h}\r\nsmart sizing:i:1\r\n"));
+    }
     if let Some(gw) = gateway {
         // Always through the gateway; mstsc asks for the gateway credentials itself (method
         // chosen there), or reuses the RDP ones when the connection says so
@@ -391,9 +401,21 @@ pub fn spawn_rdp_session(
                 }
             }
             stdin_lines = Some(lines);
+            // Fixed resolution in the window: the desktop has the connection's size and FreeRDP
+            // scales it to its window (smart sizing; rdp_embed keeps that window as large as the
+            // tab area). Otherwise the desktop follows the area (dynamic resolution).
+            let embed_fixed = config.embed.as_ref().and(fixed_rdp_size(config.rdp_settings.as_ref()));
             if let Some(embed) = &config.embed {
                 cmd.arg(format!("/parent-window:{}", embed.parent_xid));
-                cmd.arg(format!("/size:{}x{}", embed.width.max(320), embed.height.max(240)));
+                match embed_fixed {
+                    Some((w, h)) => {
+                        cmd.arg(format!("/size:{}x{}", w, h));
+                        cmd.arg(format!("/smart-sizing:{}x{}", embed.width.max(320), embed.height.max(240)));
+                    }
+                    None => {
+                        cmd.arg(format!("/size:{}x{}", embed.width.max(320), embed.height.max(240)));
+                    }
+                }
             } else {
                 cmd.arg(format!("/t:RemoteFlow - {} ({}:{})", config.title, config.host, config.port));
             }
@@ -451,7 +473,9 @@ pub fn spawn_rdp_session(
             } else {
                 cmd.arg("+clipboard");
             }
-            cmd.arg("+dynamic-resolution");
+            if embed_fixed.is_none() {
+                cmd.arg("+dynamic-resolution");
+            }
             // Graphics pipeline (RemoteFX progressive / H.264 when the server and the FreeRDP build
             // support it) and automatic bandwidth detection – much faster than the legacy bitmap
             // updates, especially when large parts of the screen change.
@@ -480,7 +504,7 @@ pub fn spawn_rdp_session(
             // mstsc has no command line switch for the user name: a temporary .rdp file pre-fills
             // DOMAIN\user in the login prompt (the password is never written to disk).
             let clipboard = config.rdp_settings.as_ref().is_none_or(|s| s.clipboard);
-            match write_mstsc_rdp_file(&sid, &dial_host, dial_port, &display_rdp_login(&rdp_user, rdp_domain.as_deref()), clipboard, gateway.as_ref()) {
+            match write_mstsc_rdp_file(&sid, &dial_host, dial_port, &display_rdp_login(&rdp_user, rdp_domain.as_deref()), clipboard, gateway.as_ref(), fixed_rdp_size(config.rdp_settings.as_ref())) {
                 Ok(path) => {
                     cmd.arg(&path);
                     let cleanup = path.clone();
@@ -658,7 +682,7 @@ mod tests {
     #[test]
     fn mstsc_file_goes_through_the_gateway() {
         let gw = RdpGatewayConfig { host: "gw.example.com:443".into(), username: None, domain: None, password: None };
-        let path = write_mstsc_rdp_file("t-gw-same", "srv.local", 3389, "DOM\\jan", true, Some(&gw)).unwrap();
+        let path = write_mstsc_rdp_file("t-gw-same", "srv.local", 3389, "DOM\\jan", true, Some(&gw), None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(text.contains("full address:s:srv.local:3389\r\n"));
@@ -667,11 +691,12 @@ mod tests {
         assert!(text.contains("promptcredentialonce:i:1\r\n"));
         let mut own = gw.clone();
         own.username = Some("gwuser".into());
-        let path = write_mstsc_rdp_file("t-gw-own", "srv.local", 3389, "", true, Some(&own)).unwrap();
+        let path = write_mstsc_rdp_file("t-gw-own", "srv.local", 3389, "", true, Some(&own), Some((1920, 1080))).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(text.contains("promptcredentialonce:i:0\r\n"));
-        let path = write_mstsc_rdp_file("t-gw-none", "srv.local", 3389, "", true, None).unwrap();
+        assert!(text.contains("desktopwidth:i:1920\r\ndesktopheight:i:1080\r\n"));
+        let path = write_mstsc_rdp_file("t-gw-none", "srv.local", 3389, "", true, None, None).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(!text.contains("gateway"));

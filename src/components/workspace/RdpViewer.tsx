@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { FileUp } from 'lucide-react';
 import '@devolutions/iron-remote-desktop';
 import { ConfigBuilder, UserInteraction } from '@devolutions/iron-remote-desktop';
@@ -28,6 +28,8 @@ import {
   applyCanvasStyle,
   applyShadowRootScalingOverrides,
   getDimensionsForPreset,
+  initialResolution,
+  resolutionChoices,
   RemoteSize,
   noteRequestedSize,
   remoteDesktopSize,
@@ -126,8 +128,17 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
     stageRemoteFilesToLocalClipboardRef,
   } = useRdpClipboard({ session, showToast, focusRdpCanvas, rdpWasmSessionRef, fileTransferProviderRef, isConnected: status === 'connected' });
 
-  // Resolution always starts in "Auto" mode (fit to the tab); a fixed preset can still be chosen manually.
-  const [selectedResolution, setSelectedResolution] = useState<string>('auto');
+  // "Auto" (fit to the tab) unless the connection asks for a fixed resolution in its RDP settings;
+  // another one can still be chosen in the toolbar.
+  const [selectedResolution, setSelectedResolution] = useState<string>(() => initialResolution(session.rdpSettings));
+  const resolutionOptions = useMemo(() => resolutionChoices(session.rdpSettings), [session.rdpSettings]);
+  // Chosen in the toolbar – then the connection's own setting no longer applies to this tab
+  const resolutionChosenRef = useRef(false);
+  // The settings arrive with the session (the tab may be shown before): until something is chosen
+  // in the toolbar, the connection's resolution applies
+  useEffect(() => {
+    if (!resolutionChosenRef.current) setSelectedResolution(initialResolution(session.rdpSettings));
+  }, [session.rdpSettings]);
 
   // Errors reported by the local RDP proxy (connection refused, TLS failure, certificate change...)
   useEffect(() => {
@@ -150,6 +161,7 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
 
   // Dynamic resolution application (Display Control PDU)
   const applyResolution = useCallback((resPreset: string) => {
+    resolutionChosenRef.current = true;
     setSelectedResolution(resPreset);
     if (resPreset === 'auto') {
       // No "Fit / 100%" switch in Auto (the desktop has the size of the area)
@@ -430,7 +442,9 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
           // Read from the vault only now – the password is not kept in the session data
           const rdpPassword = await api.getRdpSessionPassword(session.sessionId, session.connectionId);
           if (!isSubscribed) return;
-          const targetDimensions = remoteDesktopSize(selectedResolution, containerRef.current, session.rdpSettings);
+          // The settings may have arrived in the same update as the proxy port (state not set yet)
+          const startResolution = resolutionChosenRef.current ? selectedResolution : initialResolution(session.rdpSettings);
+          const targetDimensions = remoteDesktopSize(startResolution, containerRef.current, session.rdpSettings);
           noteRequestedSize(targetDimensions);
 
           const configBuilder = new ConfigBuilder()
@@ -865,6 +879,7 @@ export const RdpViewer: React.FC<Props> = ({ session, isActive }) => {
         <RdpToolbarActions
           isConnected={isConnected}
           selectedResolution={selectedResolution}
+          resolutionOptions={resolutionOptions}
           applyResolution={applyResolution}
           isStatsOpen={isStatsOpen}
           onToggleStats={() => setIsStatsOpen((v) => !v)}

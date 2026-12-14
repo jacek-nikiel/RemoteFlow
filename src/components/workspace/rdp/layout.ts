@@ -15,6 +15,38 @@ export const RESOLUTION_PRESETS = [
   { label: '1280 × 720 (HD 720p)', value: '1280x720', width: 1280, height: 720 },
 ];
 
+type SizeSettings = { width: number; height: number; autoResolution?: boolean } | null | undefined;
+
+/** Fixed size of a resolution value ("1920x1080", also sizes not in the list), null for "Auto". */
+export function fixedSizeOf(preset: string): { width: number; height: number } | null {
+  const m = /^(\d{3,5})x(\d{3,5})$/.exec(preset);
+  if (!m) return null;
+  const width = Number(m[1]);
+  const height = Number(m[2]);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/**
+ * Resolution a session starts with: the connection's fixed size when "Fixed resolution" is chosen
+ * in its RDP settings, otherwise "Auto" (also for connections saved before the choice existed).
+ */
+export function initialResolution(settings: SizeSettings): string {
+  if (settings?.autoResolution === false && settings.width > 0 && settings.height > 0) {
+    return `${settings.width}x${settings.height}`;
+  }
+  return 'auto';
+}
+
+/** The list of the toolbar, with the connection's own size when it is not one of the presets. */
+export function resolutionChoices(settings: SizeSettings): { label: string; value: string; size?: string }[] {
+  const list: { label: string; value: string; size?: string }[] = RESOLUTION_PRESETS.map((p) => ({ label: p.label, value: p.value }));
+  const own = initialResolution(settings);
+  if (own !== 'auto' && !list.some((p) => p.value === own)) {
+    list.splice(1, 0, { label: '{size} (z połączenia)', value: own, size: own.replace('x', ' × ') });
+  }
+  return list;
+}
+
 /**
  * Remote desktop size that exactly fills the viewer area ("Auto" mode). `ratio` = device pixels
  * per CSS pixel (rdpDisplay.ts): on a high-DPI screen the desktop is requested in device pixels,
@@ -35,10 +67,8 @@ export function getDimensionsForPreset(
   container: HTMLElement | null,
   rdpSettings?: { width: number; height: number } | null
 ): { width: number; height: number } {
-  const found = RESOLUTION_PRESETS.find((p) => p.value === preset);
-  if (found && found.width > 0 && found.height > 0) {
-    return { width: found.width, height: found.height };
-  }
+  const fixed = fixedSizeOf(preset);
+  if (fixed) return fixed;
 
   // "Auto": always follow the size of the viewer area (saved connection size is ignored).
   if (container) {
@@ -67,7 +97,7 @@ export function remoteDesktopSize(
   container: HTMLElement | null,
   rdpSettings?: { width: number; height: number } | null
 ): RemoteSize {
-  const fixed = RESOLUTION_PRESETS.some((p) => p.value === preset && p.width > 0);
+  const fixed = fixedSizeOf(preset) !== null;
   if (!fixed && container) {
     const rect = container.getBoundingClientRect();
     const ratio = rdpPixelRatio();

@@ -88,6 +88,8 @@ export function useConnectionForm({
   const [rdpSound, setRdpSound] = useState(false);
   const [rdpClipboard, setRdpClipboard] = useState(true);
   const [rdpLegacyGraphics, setRdpLegacyGraphics] = useState(false);
+  /** true: the desktop fits the window (Auto); false: fixed rdpWidth × rdpHeight */
+  const [rdpAutoResolution, setRdpAutoResolution] = useState(true);
   // RD Gateway
   const [gwEnabled, setGwEnabled] = useState(false);
   const [gwHost, setGwHost] = useState('');
@@ -138,6 +140,7 @@ export function useConnectionForm({
         setRdpClipboard(editingConnection.rdpSettings.clipboard);
         setRdpLegacyGraphics(!!editingConnection.rdpSettings.legacyGraphics);
       }
+      setRdpAutoResolution(editingConnection.rdpSettings?.autoResolution !== false);
       const gw = editingConnection.rdpSettings?.gateway;
       setGwEnabled(!!gw?.enabled);
       setGwHost(gw?.host || '');
@@ -180,6 +183,7 @@ export function useConnectionForm({
       setRdpSound(false);
       setRdpClipboard(true);
       setRdpLegacyGraphics(false);
+      setRdpAutoResolution(true);
       setGwEnabled(false);
       setGwHost('');
       setGwSameCredentials(true);
@@ -377,6 +381,7 @@ export function useConnectionForm({
           sound: rdpSound,
           clipboard: rdpClipboard,
           legacyGraphics: rdpLegacyGraphics || undefined,
+          autoResolution: rdpAutoResolution ? undefined : false,
           // Kept while switched off too, so the settings are there when it is switched on again
           gateway: gwEnabled || gwHost.trim()
             ? {
@@ -491,6 +496,8 @@ export function useConnectionForm({
     rdpClipboard,
     rdpLegacyGraphics,
     setRdpLegacyGraphics,
+    rdpAutoResolution,
+    setRdpAutoResolution,
     gwEnabled,
     setGwEnabled,
     gwHost,

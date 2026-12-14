@@ -26,7 +26,6 @@ import type { FileInfo } from '@devolutions/iron-remote-desktop-rdp';
 import { SessionInfo } from '../../../types';
 import { useT } from '../../../i18n';
 import { KeySequenceMenu } from './KeySequenceMenu';
-import { RESOLUTION_PRESETS } from './layout';
 
 interface SessionStatusProps {
   session: SessionInfo;
@@ -206,6 +205,8 @@ export const RdpSessionStatus: React.FC<SessionStatusProps> = ({
 interface ActionsProps {
   isConnected: boolean;
   selectedResolution: string;
+  /** Resolutions of the list (resolutionChoices in layout.ts) */
+  resolutionOptions: { label: string; value: string; size?: string }[];
   applyResolution: (preset: string) => void;
   isStatsOpen: boolean;
   onToggleStats: () => void;
@@ -231,6 +232,7 @@ interface ActionsProps {
 export const RdpToolbarActions: React.FC<ActionsProps> = ({
   isConnected,
   selectedResolution,
+  resolutionOptions,
   applyResolution,
   isStatsOpen,
   onToggleStats,
@@ -263,9 +265,9 @@ export const RdpToolbarActions: React.FC<ActionsProps> = ({
           title={t('Zmień rozdzielczość pulpitu zdalnego w czasie rzeczywistym')}
           className="bg-transparent text-[11px] font-medium text-slate-200 outline-hidden cursor-pointer disabled:opacity-50"
         >
-          {RESOLUTION_PRESETS.map((p) => (
+          {resolutionOptions.map((p) => (
             <option key={p.value} value={p.value} className="bg-slate-900 text-slate-200">
-              {t(p.label)}
+              {p.size ? t(p.label, { size: p.size }) : t(p.label)}
             </option>
           ))}
         </select>

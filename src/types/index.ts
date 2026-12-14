@@ -20,6 +20,8 @@ export interface RdpSettings {
   clipboard: boolean;
   /** Embedded client: classic graphics instead of the graphics pipeline (GFX). */
   legacyGraphics?: boolean;
+  /** false: the session starts with width × height; missing / true: fits the window (Auto). */
+  autoResolution?: boolean;
   /** Remote Desktop Gateway; missing or disabled = direct connection. */
   gateway?: RdpGateway;
 }

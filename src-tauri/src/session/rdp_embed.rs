@@ -70,6 +70,9 @@ mod imp {
         /// drawn there before (e.g. the SSH terminal of the previous tab) and appeared before the
         /// web view had even repainted the new tab.
         static WANTED: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+        /// Sessions with a fixed resolution: FreeRDP scales its desktop to its own window
+        /// (smart sizing), which is kept as large as the container here.
+        static SCALED: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
         /// The keyboard-focus watcher runs while containers exist.
         static WATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
@@ -178,8 +181,35 @@ mod imp {
     fn show_if_ready(session_id: &str, window: &gdk::Window) {
         let wanted = WANTED.with(|w| w.borrow().get(session_id).copied().unwrap_or(false));
         if wanted && !LOCKED.load(Ordering::SeqCst) && !window.is_visible() && session_window(session_id, window).is_some() {
+            fit_scaled(session_id, window, true);
             window.show();
             window.raise();
+        }
+    }
+
+    /// Fixed resolution (smart sizing): FreeRDP's window gets the size of the container, so FreeRDP
+    /// scales the desktop to the whole area. Its own initial window size does not follow the
+    /// container, so this runs when the window appears and on every change of the area.
+    /// `nudge`: FreeRDP applies the scaling only on a size change it is told about, and its
+    /// window may already have the right size when it appears – a one-pixel change first.
+    fn fit_scaled(session_id: &str, window: &gdk::Window, nudge: bool) {
+        if !SCALED.with(|s| s.borrow().contains(session_id)) {
+            return;
+        }
+        let scale = window.scale_factor().max(1);
+        let (w, h) = (window.width().max(1) * scale, window.height().max(1) * scale);
+        window.display().sync();
+        if let Some(cx) = xid_of(window) {
+            with_x(|dpy| unsafe {
+                if let Some(inner) = inner_window(dpy, cx) {
+                    if nudge {
+                        xlib::XResizeWindow(dpy, inner, w as u32, (h as u32).saturating_sub(1).max(1));
+                        xlib::XSync(dpy, 0);
+                    }
+                    xlib::XResizeWindow(dpy, inner, w as u32, h as u32);
+                    xlib::XFlush(dpy);
+                }
+            });
         }
     }
 
@@ -318,7 +348,11 @@ mod imp {
 
     /// Creates (or reuses) the container of a session; returns its X11 id and the scale factor.
     /// Must run on the GTK main thread.
-    pub fn create(app: &AppHandle, session_id: &str, rect: EmbedRect) -> Result<(u64, i32), String> {
+    pub fn create(app: &AppHandle, session_id: &str, rect: EmbedRect, scaled: bool) -> Result<(u64, i32), String> {
+        SCALED.with(|s| {
+            let mut s = s.borrow_mut();
+            if scaled { s.insert(session_id.to_string()); } else { s.remove(session_id); }
+        });
         let (top, ox, oy) = host(app).ok_or("no main window")?;
         if top.display().type_().name() != "GdkX11Display" {
             return Err("X11 required".into());
@@ -379,6 +413,7 @@ mod imp {
         }
         let (ox, oy) = host(app).map(|(_, x, y)| (x, y)).unwrap_or((0, 0));
         window.move_resize(px(rect.x) + ox, px(rect.y) + oy, px(rect.width).max(1), px(rect.height).max(1));
+        fit_scaled(session_id, &window, false);
         if window.is_visible() {
             window.raise();
         } else {
@@ -391,6 +426,7 @@ mod imp {
         take_focus_back(app, Some(&window));
         CONTAINERS.with(|c| c.borrow_mut().remove(session_id));
         WANTED.with(|w| w.borrow_mut().remove(session_id));
+        SCALED.with(|s| s.borrow_mut().remove(session_id));
         window.hide();
         POOL.with(|p| p.borrow_mut().push(window));
     }
@@ -485,12 +521,13 @@ pub async fn rdp_embed_start(
             .to_string());
         }
         let mut config = super::rdp_config_for_connection(&auth_state, &connection_id, title, None, &app)?;
+        let scaled = super::rdp::fixed_rdp_size(config.rdp_settings.as_ref()).is_some();
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         let app_main = app.clone();
         let sid = session_id.clone();
         app.run_on_main_thread(move || {
-            let _ = tx.send(imp::create(&app_main, &sid, rect));
+            let _ = tx.send(imp::create(&app_main, &sid, rect, scaled));
         })
         .map_err(|e| e.to_string())?;
         let (xid, scale) = rx.await.map_err(|e| e.to_string())??;

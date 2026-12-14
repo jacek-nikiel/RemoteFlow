@@ -37,6 +37,11 @@ pub struct RdpSettings {
     /// Embedded client: classic bitmap graphics instead of the graphics pipeline (RDPEGFX)
     #[serde(rename = "legacyGraphics", default, skip_serializing_if = "Option::is_none")]
     pub legacy_graphics: Option<bool>,
+    /// Some(false): the session starts with width × height (fixed resolution); None / Some(true):
+    /// the embedded client fits the desktop to the window (connections saved before 1.26 have
+    /// None – they keep the Auto behaviour they had).
+    #[serde(rename = "autoResolution", default, skip_serializing_if = "Option::is_none")]
+    pub auto_resolution: Option<bool>,
     /// Remote Desktop Gateway (RD Gateway) the connection goes through; None / disabled = direct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway: Option<RdpGateway>,
@@ -75,6 +80,7 @@ impl Default for RdpSettings {
             sound: false,
             clipboard: true,
             legacy_graphics: None,
+            auto_resolution: None,
             gateway: None,
         }
     }

@@ -1160,5 +1160,10 @@
   "Sesja jest otwarta w osobnym oknie ({client}). Poświadczenia bramy, jeśli trzeba, podajesz w tym oknie.": "The session is open in a separate window ({client}). If gateway credentials are needed, enter them in that window.",
   "Okno sesji zostało zamknięte.": "The session window was closed.",
   "Nie udało się połączyć przez bramę RD.": "Could not connect through the RD Gateway.",
-  "Otwórz ponownie": "Open again"
+  "Otwórz ponownie": "Open again",
+  "Rozdzielczość": "Resolution",
+  "Pulpit ma rozmiar zakładki i zmienia się razem z nią; na ekranach o dużej gęstości (np. 4K ze skalowaniem) w pełnej rozdzielczości ekranu.": "The desktop has the size of the tab and changes with it; on high-density screens (e.g. 4K with scaling) at the full screen resolution.",
+  "Stała rozdzielczość": "Fixed resolution",
+  "Pulpit ma podany rozmiar, a obraz jest skalowany do okna. Inną rozdzielczość można wybrać w pasku sesji.": "The desktop has the given size and the picture is scaled to the window. Another resolution can be chosen in the session bar.",
+  "{size} (z połączenia)": "{size} (from the connection)"
 }
