@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.26.1 – SSH do starych serwerów, które ogłaszają AES-GCM, choć go nie obsługują
+
+### Poprawione
+- **SSH: „Session(-8)” przy starych serwerach, które ogłaszają AES-GCM, choć go nie obsługują** (np. OpenSSH 6.2 na FreeBSD 9.2 z OpenSSL 0.9.8, [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12) – dziękujemy za szczegółową analizę): biblioteka SSH wybierała AES-GCM przed AES-CTR, a taki serwer zrywa połączenie, gdy zostanie wybrany AES-GCM. Szyfry i algorytmy MAC są teraz proponowane w kolejności OpenSSH – chacha20-poly1305, AES-CTR, AES-GCM; najpierw MAC typu encrypt-then-MAC. Żaden algorytm nie został usunięty; nowoczesne serwery dalej używają chacha20-poly1305. Komunikat błędu wyjaśnia teraz także, że serwer przerwał wymianę kluczy.
+
 ## 1.26.0 – stała rozdzielczość połączeń RDP
 
 ### Dodane

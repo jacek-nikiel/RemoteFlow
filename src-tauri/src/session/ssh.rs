@@ -247,6 +247,38 @@ fn host_key_preference(supported: &[String], first: &str) -> String {
     list.join(",")
 }
 
+/// Transport ciphers in OpenSSH's own order: chacha20-poly1305, AES-CTR, then AES-GCM. libssh2
+/// (1.11+) puts AES-GCM ahead of AES-CTR; OpenSSH 6.2 built against OpenSSL < 1.0 (e.g. FreeBSD
+/// 9.2) advertises AES-GCM without implementing it and drops the connection when it is chosen
+/// ("matching cipher is not supported", issue #12). All of them are considered secure; nothing is
+/// removed, only the order changes.
+const CIPHER_ORDER: &[&str] = &[
+    "chacha20-poly1305@openssh.com",
+    "aes128-ctr",
+    "aes192-ctr",
+    "aes256-ctr",
+    "aes128-gcm@openssh.com",
+    "aes256-gcm@openssh.com",
+];
+
+/// MACs in OpenSSH's order: encrypt-then-MAC first (libssh2 lists the older encrypt-and-MAC
+/// variants first). Matters with AES-CTR; chacha20-poly1305 and AES-GCM have their own.
+const MAC_ORDER: &[&str] = &[
+    "hmac-sha2-256-etm@openssh.com",
+    "hmac-sha2-512-etm@openssh.com",
+    "hmac-sha1-etm@openssh.com",
+    "hmac-sha2-256",
+    "hmac-sha2-512",
+    "hmac-sha1",
+];
+
+/// `order` first (only what this build supports), then everything else in libssh2's order.
+fn method_preference(supported: &[String], order: &[&str]) -> String {
+    let mut list: Vec<&str> = order.iter().copied().filter(|a| supported.iter().any(|s| s == a)).collect();
+    list.extend(supported.iter().map(String::as_str).filter(|a| !order.contains(a)));
+    list.join(",")
+}
+
 /// Fingerprint ("SHA256:…") and key type of the host key the server presented.
 fn presented_host_key(sess: &ssh2::Session) -> Result<(String, Option<&'static str>), String> {
     let digest = sess
@@ -298,6 +330,19 @@ fn open_session(config: &SshConnectionConfig, host_key_first: Option<&str>, host
     // Covers the handshake, the host key check and authentication; callers set their own
     // timeout (or non-blocking mode) for the rest of the session.
     sess.set_timeout(HANDSHAKE_TIMEOUT_MS);
+    // Ciphers and MACs in OpenSSH's order, both directions (see CIPHER_ORDER / MAC_ORDER)
+    for (t, order) in [
+        (ssh2::MethodType::CryptCs, CIPHER_ORDER),
+        (ssh2::MethodType::CryptSc, CIPHER_ORDER),
+        (ssh2::MethodType::MacCs, MAC_ORDER),
+        (ssh2::MethodType::MacSc, MAC_ORDER),
+    ] {
+        let supported: Vec<String> = sess.supported_algs(t).map(|v| v.into_iter().map(str::to_string).collect()).unwrap_or_default();
+        if !supported.is_empty() {
+            sess.method_pref(t, &method_preference(&supported, order))
+                .map_err(|e| tr!("Błąd inicjalizacji biblioteki SSH: {}", "SSH library initialisation error: {}", e))?;
+        }
+    }
     if let Some(only) = host_key_only {
         sess.method_pref(ssh2::MethodType::HostKey, &host_key_algorithms(only).join(","))
             .map_err(|e| tr!("Błąd inicjalizacji biblioteki SSH: {}", "SSH library initialisation error: {}", e))?;
@@ -316,6 +361,17 @@ fn open_session(config: &SshConnectionConfig, host_key_first: Option<&str>, host
                     }
                 }
             }
+        }
+        // The server ended the key exchange itself (it agreed on an algorithm it then could not
+        // use, or refused the client): nothing more to be learned from the client side
+        if e.code() == ssh2::ErrorCode::Session(-8) {
+            msg = format!(
+                "{msg}\n{}",
+                tr!(
+                    "Serwer przerwał wymianę kluczy. Częsta przyczyna: bardzo stary serwer SSH, który ogłasza algorytm, którego nie obsługuje – szczegóły są w dzienniku serwera (np. „matching cipher is not supported”).",
+                    "The server aborted the key exchange. A common cause: a very old SSH server that advertises an algorithm it does not support – the server's log has the details (e.g. \"matching cipher is not supported\")."
+                )
+            );
         }
         return Err(msg);
     }
@@ -983,6 +1039,25 @@ mod worker_e2e {
         crate::vault::known_hosts::forget_verified();
     }
 
+    /// Against a server without chacha20 that offers both AES-GCM and AES-CTR, AES-CTR with an
+    /// encrypt-then-MAC MAC is chosen (as by ssh(1)). Needs a second local sshd on port 2223 with
+    /// `-o Ciphers=aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes128-ctr
+    /// -o MACs=hmac-sha2-256,hmac-sha2-256-etm@openssh.com` – `cargo test --lib ctr_before_gcm_against -- --ignored`.
+    #[test]
+    #[ignore]
+    fn ctr_before_gcm_against_a_server_without_chacha20() {
+        let mut c = cfg("Test-Pass-123");
+        c.port = 2223;
+        let sess = open_session(&c, None, None).unwrap();
+        assert_eq!(sess.methods(ssh2::MethodType::CryptCs), Some("aes128-ctr"));
+        assert_eq!(sess.methods(ssh2::MethodType::CryptSc), Some("aes128-ctr"));
+        assert_eq!(sess.methods(ssh2::MethodType::MacCs), Some("hmac-sha2-256-etm@openssh.com"));
+        // A modern server keeps chacha20-poly1305
+        c.port = 2222;
+        let sess = open_session(&c, None, None).unwrap();
+        assert_eq!(sess.methods(ssh2::MethodType::CryptCs), Some("chacha20-poly1305@openssh.com"));
+    }
+
     fn start(password: &str) -> (std::sync::mpsc::Sender<SshWorkerCommand>, Arc<Mutex<String>>, Arc<Mutex<Vec<String>>>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let out = Arc::new(Mutex::new(String::new()));
@@ -1263,6 +1338,50 @@ mod agent_sk_tests {
         };
         let sess = crate::session::ssh::ssh_connect_raw(&cfg).unwrap();
         assert!(sess.authenticated());
+    }
+}
+
+#[cfg(test)]
+mod method_preference_tests {
+    use super::{method_preference, CIPHER_ORDER, MAC_ORDER};
+
+    fn v(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn ctr_before_gcm_and_nothing_is_dropped() {
+        // libssh2 1.11's own order
+        let supported = v(&["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr", "aes256-cbc", "3des-cbc"]);
+        assert_eq!(
+            method_preference(&supported, CIPHER_ORDER),
+            "chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes256-cbc,3des-cbc"
+        );
+    }
+
+    #[test]
+    fn etm_macs_first() {
+        let supported = v(&["hmac-sha2-256", "hmac-sha2-256-etm@openssh.com", "hmac-sha2-512", "hmac-sha2-512-etm@openssh.com", "hmac-sha1", "hmac-sha1-etm@openssh.com", "hmac-sha1-96"]);
+        assert_eq!(
+            method_preference(&supported, MAC_ORDER),
+            "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1,hmac-sha1-96"
+        );
+    }
+
+    /// The build's real lists: every name it has is still offered.
+    #[test]
+    fn build_lists_keep_every_method() {
+        let sess = ssh2::Session::new().unwrap();
+        for (t, order) in [(ssh2::MethodType::CryptCs, CIPHER_ORDER), (ssh2::MethodType::MacCs, MAC_ORDER)] {
+            let supported: Vec<String> = sess.supported_algs(t).unwrap().into_iter().map(str::to_string).collect();
+            let pref = method_preference(&supported, order);
+            let mut a: Vec<&str> = pref.split(',').collect();
+            let mut b: Vec<&str> = supported.iter().map(String::as_str).collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b);
+            sess.method_pref(t, &pref).unwrap();
+        }
     }
 }
 

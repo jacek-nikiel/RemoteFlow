@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.26.1 – SSH to old servers that advertise AES-GCM without supporting it
+
+### Fixed
+- **SSH: "Session(-8)" with old servers that advertise AES-GCM without supporting it** (e.g. OpenSSH 6.2 on FreeBSD 9.2 with OpenSSL 0.9.8, [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12) – thanks for the detailed analysis): the SSH library preferred AES-GCM over AES-CTR, and such a server ends the connection when AES-GCM is chosen. Ciphers and MACs are now offered in OpenSSH's own order – chacha20-poly1305, AES-CTR, AES-GCM; encrypt-then-MAC MACs first. No algorithm was removed; modern servers keep chacha20-poly1305. The error now also explains that the server aborted the key exchange.
+
 ## 1.26.0 – fixed resolution for RDP connections
 
 ### Added
