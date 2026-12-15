@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.26.2 – fixed RDP resolution in a separate FreeRDP window
+
+### Fixed
+- **RDP: a fixed resolution changed to the monitor resolution in a separate FreeRDP window** (Linux, e.g. Hyprland, Sway, i3 – [#11](https://github.com/jacek-nikiel/RemoteFlow/issues/11)): the separate FreeRDP window (opened from the session toolbar, and connections through an RD Gateway) always used dynamic resolution, so as soon as a tiling window manager stretched the window over the whole screen, the remote desktop followed it (e.g. 4K instead of 1920 × 1080). With a fixed resolution the desktop now keeps the chosen size and FreeRDP scales it to the window (smart sizing).
+
 ## 1.26.1 – SSH to old servers that advertise AES-GCM without supporting it
 
 ### Fixed

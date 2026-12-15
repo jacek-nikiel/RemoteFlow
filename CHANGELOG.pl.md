@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.26.2 – stała rozdzielczość RDP w osobnym oknie FreeRDP
+
+### Poprawione
+- **RDP: stała rozdzielczość zmieniała się na rozdzielczość monitora w osobnym oknie FreeRDP** (Linux, np. Hyprland, Sway, i3 – [#11](https://github.com/jacek-nikiel/RemoteFlow/issues/11)): osobne okno FreeRDP (otwierane z paska sesji oraz połączenia przez RD Gateway) zawsze używało dynamicznej rozdzielczości, więc gdy kafelkowy menedżer okien rozciągnął okno na cały ekran, zdalny pulpit dopasowywał się do niego (np. 4K zamiast 1920 × 1080). Przy stałej rozdzielczości pulpit zachowuje teraz wybrany rozmiar, a FreeRDP skaluje go do okna (smart sizing).
+
 ## 1.26.1 – SSH do starych serwerów, które ogłaszają AES-GCM, choć go nie obsługują
 
 ### Poprawione

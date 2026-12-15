@@ -404,7 +404,13 @@ pub fn spawn_rdp_session(
             // Fixed resolution in the window: the desktop has the connection's size and FreeRDP
             // scales it to its window (smart sizing; rdp_embed keeps that window as large as the
             // tab area). Otherwise the desktop follows the area (dynamic resolution).
-            let embed_fixed = config.embed.as_ref().and(fixed_rdp_size(config.rdp_settings.as_ref()));
+            // In a separate window the same applies: a tiling window manager (Hyprland, Sway, i3…)
+            // stretches the new window over the whole monitor at once, and with dynamic resolution
+            // the desktop would follow it (e.g. 4K instead of the chosen 1920x1080, issue #11).
+            // wlfreerdp gets no size switches (as before).
+            let fixed = fixed_rdp_size(config.rdp_settings.as_ref());
+            let window_fixed = if config.embed.is_none() && !binary.contains("wlfreerdp") { fixed } else { None };
+            let embed_fixed = config.embed.as_ref().and(fixed);
             if let Some(embed) = &config.embed {
                 cmd.arg(format!("/parent-window:{}", embed.parent_xid));
                 match embed_fixed {
@@ -473,7 +479,7 @@ pub fn spawn_rdp_session(
             } else {
                 cmd.arg("+clipboard");
             }
-            if embed_fixed.is_none() {
+            if embed_fixed.is_none() && window_fixed.is_none() {
                 cmd.arg("+dynamic-resolution");
             }
             // Graphics pipeline (RemoteFX progressive / H.264 when the server and the FreeRDP build
@@ -498,6 +504,10 @@ pub fn spawn_rdp_session(
                 }
                 if config.embed.is_none() && settings.width > 0 && settings.height > 0 && !binary.contains("wlfreerdp") {
                     cmd.arg(format!("/size:{}x{}", settings.width, settings.height));
+                    if window_fixed.is_some() {
+                        // The desktop keeps the chosen size and is scaled to the window
+                        cmd.arg("/smart-sizing");
+                    }
                 }
             }
         } else if binary.contains("mstsc") {
