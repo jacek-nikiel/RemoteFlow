@@ -9,6 +9,14 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## Unreleased
+
+### Added
+- **SSH terminal: right mouse button copies or pastes** (optional, Settings → Colour theme → "Right mouse button in the SSH terminal", [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)): like PuTTY and mintty, a right click copies the selection, or pastes the clipboard when nothing is selected; Ctrl or Alt + right click opens the menu. When a program reads the mouse itself (mc, vim, tmux), the click goes to it – with Shift it copies or pastes. The context menu stays the default.
+
+### Fixed
+- **SSH: password login to servers that allow only keyboard-interactive** (e.g. old OpenSSH with PAM offering `publickey,keyboard-interactive`, [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12)): when the server does not offer the "password" method or rejects the password there, the saved password is given as the answer to the server's password prompt. It is sent only once and only to a single hidden question – never as the answer to another question such as a one-time code.
+
 ## 1.26.2 – fixed RDP resolution in a separate FreeRDP window
 
 ### Fixed

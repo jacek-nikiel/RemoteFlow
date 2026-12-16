@@ -10,6 +10,10 @@ export type Theme = 'dark' | 'light';
 
 const THEME_KEY = 'remoteflow-theme';
 const TERMINAL_DARK_KEY = 'remoteflow-terminal-dark';
+const TERMINAL_RIGHT_CLICK_KEY = 'remoteflow-terminal-right-click';
+
+/** Right mouse button in the SSH terminal: the context menu (default) or copy / paste (PuTTY style). */
+export type TerminalRightClick = 'menu' | 'copyPaste';
 
 const read = (key: string): string | null => {
   try {
@@ -30,11 +34,13 @@ interface ThemeState {
   theme: Theme;
   /** Keep the SSH terminal dark even in the light theme. */
   terminalDark: boolean;
+  terminalRightClick: TerminalRightClick;
 }
 
 let state: ThemeState = {
   theme: read(THEME_KEY) === 'light' ? 'light' : 'dark',
   terminalDark: read(TERMINAL_DARK_KEY) === '1',
+  terminalRightClick: read(TERMINAL_RIGHT_CLICK_KEY) === 'copyPaste' ? 'copyPaste' : 'menu',
 };
 const listeners = new Set<() => void>();
 
@@ -74,6 +80,13 @@ export const setTerminalDark = (terminalDark: boolean) => {
   if (terminalDark === state.terminalDark) return;
   state = { ...state, terminalDark };
   write(TERMINAL_DARK_KEY, terminalDark ? '1' : '0');
+  emit();
+};
+
+export const setTerminalRightClick = (terminalRightClick: TerminalRightClick) => {
+  if (terminalRightClick === state.terminalRightClick) return;
+  state = { ...state, terminalRightClick };
+  write(TERMINAL_RIGHT_CLICK_KEY, terminalRightClick);
   emit();
 };
 

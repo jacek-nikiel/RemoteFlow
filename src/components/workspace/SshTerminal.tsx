@@ -27,7 +27,7 @@ import {
 import { SftpManager, SftpTransferInfo } from './SftpManager';
 import { formatBytes } from '../../utils/formatBytes';
 import { tn, useT } from '../../i18n';
-import { useLightTerminal } from '../../theme';
+import { useLightTerminal, useThemeState } from '../../theme';
 import { useMenuPosition } from '../../utils/useMenuPosition';
 import { TunnelsMenu } from './TunnelsMenu';
 
@@ -95,6 +95,7 @@ interface Props {
 export const SshTerminal: React.FC<Props> = ({ session, isActive, splitLayout = false }) => {
   const t = useT();
   const lightTerminal = useLightTerminal();
+  const { terminalRightClick } = useThemeState();
   const lightTerminalRef = useRef(lightTerminal);
   lightTerminalRef.current = lightTerminal;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -758,6 +759,29 @@ export const SshTerminal: React.FC<Props> = ({ session, isActive, splitLayout = 
       onDrop={handleDrop}
       onContextMenu={(e) => {
         e.preventDefault();
+        const term = termRef.current;
+        // "Copy / paste" (Settings): a plain right click on the terminal itself copies the
+        // selection, or pastes when nothing is selected; Ctrl / Alt + right click opens the menu.
+        if (
+          terminalRightClick === 'copyPaste' &&
+          term &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.metaKey &&
+          termHostRef.current?.contains(e.target as Node)
+        ) {
+          // A program that reads the mouse itself (mc, vim, tmux) got the click; Shift overrides
+          if (term.modes.mouseTrackingMode !== 'none' && !e.shiftKey) return;
+          setContextMenu(null);
+          if (term.hasSelection()) {
+            handleCopySelection();
+            term.clearSelection();
+          } else {
+            handlePasteClipboard();
+          }
+          term.focus();
+          return;
+        }
         setContextMenu({ x: e.clientX, y: e.clientY });
       }}
       className={`relative h-full w-full select-none ${isActive ? 'block' : 'hidden'}`}

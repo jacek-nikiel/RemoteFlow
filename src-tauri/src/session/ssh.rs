@@ -476,7 +476,7 @@ pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, St
     }
 
     if config.auth_type == "password" {
-        let _ = sess.userauth_password(&config.username, config.password.as_deref().unwrap_or_default());
+        password_login(&sess, &config.username, config.password.as_deref().unwrap_or_default());
     }
 
     if config.auth_type == "agent" {
@@ -492,6 +492,80 @@ pub fn ssh_connect_raw(config: &SshConnectionConfig) -> Result<ssh2::Session, St
     }
 
     Ok(sess)
+}
+
+/// Password login: the "password" method, and "keyboard-interactive" when the server does not
+/// offer "password" or rejects it there (e.g. old OpenSSH / PAM setups that only allow
+/// publickey,keyboard-interactive – issue #12).
+fn password_login(sess: &ssh2::Session, username: &str, password: &str) {
+    // The "none" request also tells which methods the server allows (None = unknown: try both)
+    let methods = match sess.auth_methods(username) {
+        Ok(m) => Some(m.to_string()),
+        Err(_) => None,
+    };
+    if sess.authenticated() {
+        return;
+    }
+    let offers = |name: &str| methods.as_deref().is_none_or(|m| m.split(',').any(|x| x.trim() == name));
+    if offers("password") {
+        let _ = sess.userauth_password(username, password);
+    }
+    if !sess.authenticated() && offers("keyboard-interactive") {
+        let mut prompter = PasswordPrompter { password, answered: false };
+        let _ = sess.userauth_keyboard_interactive(username, &mut prompter);
+    }
+}
+
+/// Answers keyboard-interactive with the saved password – only once and only to a single hidden
+/// question (the password prompt). Anything else (a one-time code, a second factor, a visible
+/// question) gets an empty answer, so the password is never sent as the reply to another question.
+struct PasswordPrompter<'a> {
+    password: &'a str,
+    answered: bool,
+}
+
+impl ssh2::KeyboardInteractivePrompt for PasswordPrompter<'_> {
+    fn prompt<'b>(&mut self, _username: &str, _instructions: &str, prompts: &[ssh2::Prompt<'b>]) -> Vec<String> {
+        answer_prompts(&mut self.answered, self.password, prompts.iter().map(|p| p.echo))
+    }
+}
+
+fn answer_prompts(answered: &mut bool, password: &str, echo: impl ExactSizeIterator<Item = bool>) -> Vec<String> {
+    let n = echo.len();
+    echo.map(|visible| {
+        if n == 1 && !visible && !*answered {
+            *answered = true;
+            password.to_string()
+        } else {
+            String::new()
+        }
+    })
+    .collect()
+}
+
+#[cfg(test)]
+mod keyboard_interactive_tests {
+    use super::answer_prompts;
+
+    #[test]
+    fn password_goes_only_to_a_single_hidden_prompt_once() {
+        let mut answered = false;
+        // An informational round without questions
+        assert!(answer_prompts(&mut answered, "pw", std::iter::empty()).is_empty());
+        assert!(!answered);
+        // The password prompt
+        assert_eq!(answer_prompts(&mut answered, "pw", [false].into_iter()), vec!["pw"]);
+        // A following question (e.g. a one-time code) gets no password
+        assert_eq!(answer_prompts(&mut answered, "pw", [false].into_iter()), vec![""]);
+    }
+
+    #[test]
+    fn visible_or_several_questions_get_no_password() {
+        let mut answered = false;
+        assert_eq!(answer_prompts(&mut answered, "pw", [true].into_iter()), vec![""]);
+        assert_eq!(answer_prompts(&mut answered, "pw", [false, false].into_iter()), vec!["", ""]);
+        assert!(!answered);
+    }
 }
 
 fn validate_auth(config: &SshConnectionConfig) -> Result<(), String> {
@@ -1056,6 +1130,22 @@ mod worker_e2e {
         c.port = 2222;
         let sess = open_session(&c, None, None).unwrap();
         assert_eq!(sess.methods(ssh2::MethodType::CryptCs), Some("chacha20-poly1305@openssh.com"));
+    }
+
+    /// A server that allows only publickey,keyboard-interactive (PAM) – the password is given as
+    /// the keyboard-interactive answer (#12); a wrong one still fails. Needs a second local sshd
+    /// on port 2224 with `-o PasswordAuthentication=no -o KbdInteractiveAuthentication=yes
+    /// -o UsePAM=yes` – `cargo test --lib keyboard_interactive_only -- --ignored`.
+    #[test]
+    #[ignore]
+    fn keyboard_interactive_only_server_accepts_the_password() {
+        let mut c = cfg("Test-Pass-123");
+        c.port = 2224;
+        let sess = ssh_connect_raw(&c).unwrap();
+        assert!(sess.authenticated());
+        let mut c = cfg("wrong-password");
+        c.port = 2224;
+        assert!(ssh_connect_raw(&c).is_err());
     }
 
     fn start(password: &str) -> (std::sync::mpsc::Sender<SshWorkerCommand>, Arc<Mutex<String>>, Arc<Mutex<Vec<String>>>) {

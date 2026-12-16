@@ -9,6 +9,14 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## Niewydane (trafi do kolejnej wersji)
+
+### Dodane
+- **Terminal SSH: prawy przycisk myszy kopiuje lub wkleja** (opcjonalnie, Ustawienia → Motyw kolorystyczny → „Prawy przycisk myszy w terminalu SSH”, [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)): jak w PuTTY i mintty prawy przycisk kopiuje zaznaczenie, a bez zaznaczenia wkleja schowek; Ctrl lub Alt + prawy przycisk otwiera menu. Gdy program sam obsługuje mysz (mc, vim, tmux), kliknięcie trafia do niego – z Shift kopiuje lub wkleja. Domyślnie zostaje menu kontekstowe.
+
+### Poprawione
+- **SSH: logowanie hasłem do serwerów, które dopuszczają tylko keyboard-interactive** (np. stary OpenSSH z PAM, który ogłasza `publickey,keyboard-interactive`, [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12)): gdy serwer nie oferuje metody „password” albo odrzuca tam hasło, zapisane hasło jest podawane jako odpowiedź na pytanie serwera o hasło. Jest wysyłane tylko raz i tylko na jedno ukryte pytanie – nigdy jako odpowiedź na inne pytanie, np. o kod jednorazowy.
+
 ## 1.26.2 – stała rozdzielczość RDP w osobnym oknie FreeRDP
 
 ### Poprawione

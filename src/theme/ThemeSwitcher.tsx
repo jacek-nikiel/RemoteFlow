@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Cpu, ExternalLink, Gauge, Monitor, Moon, Sun } from 'lucide-react';
+import { ClipboardPaste, Cpu, ExternalLink, Gauge, Menu, Monitor, Moon, Sun } from 'lucide-react';
 import { api } from '../services/api';
-import { setTerminalDark, setTheme, Theme, useThemeState } from './index';
+import { setTerminalDark, setTerminalRightClick, setTheme, TerminalRightClick, Theme, useThemeState } from './index';
 import { useT } from '../i18n';
 
 /** Two-button theme choice (Settings), styled like the language switch. */
@@ -55,6 +55,41 @@ export const TerminalDarkToggle: React.FC = () => {
         className="h-4 w-4 rounded border-slate-700 bg-slate-800 text-cyan-500 focus:ring-0"
       />
     </label>
+  );
+};
+
+/** Right mouse button in the SSH terminal: context menu or copy / paste (PuTTY, mintty). */
+export const TerminalRightClickSetting: React.FC = () => {
+  const t = useT();
+  const { terminalRightClick } = useThemeState();
+  const options: { value: TerminalRightClick; label: string; icon: React.ReactNode }[] = [
+    { value: 'menu', label: t('Menu'), icon: <Menu className="h-3.5 w-3.5" /> },
+    { value: 'copyPaste', label: t('Kopiuj / wklej'), icon: <ClipboardPaste className="h-3.5 w-3.5" /> },
+  ];
+  return (
+    <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
+      <div>
+        <div className="text-xs text-slate-300">{t('Prawy przycisk myszy w terminalu SSH')}</div>
+        <p className="text-[11px] text-slate-500 mt-0.5">
+          {t('„Kopiuj / wklej” działa jak w PuTTY: kopiuje zaznaczenie, a bez zaznaczenia wkleja schowek. Menu otwiera wtedy Ctrl lub Alt + prawy przycisk. Gdy program (mc, vim, tmux) obsługuje mysz, kliknięcie trafia do niego – z Shift kopiuje lub wkleja.')}
+        </p>
+      </div>
+      <div className="flex shrink-0 rounded-lg border border-slate-700 bg-slate-800/60 p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => setTerminalRightClick(o.value)}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+              o.value === terminalRightClick ? 'bg-cyan-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            {o.icon}
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 };
 

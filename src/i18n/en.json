@@ -1165,5 +1165,9 @@
   "Pulpit ma rozmiar zakładki i zmienia się razem z nią; na ekranach o dużej gęstości (np. 4K ze skalowaniem) w pełnej rozdzielczości ekranu.": "The desktop has the size of the tab and changes with it; on high-density screens (e.g. 4K with scaling) at the full screen resolution.",
   "Stała rozdzielczość": "Fixed resolution",
   "Pulpit ma podany rozmiar, a obraz jest skalowany do okna. Inną rozdzielczość można wybrać w pasku sesji.": "The desktop has the given size and the picture is scaled to the window. Another resolution can be chosen in the session bar.",
-  "{size} (z połączenia)": "{size} (from the connection)"
+  "{size} (z połączenia)": "{size} (from the connection)",
+  "Menu": "Menu",
+  "Kopiuj / wklej": "Copy / paste",
+  "Prawy przycisk myszy w terminalu SSH": "Right mouse button in the SSH terminal",
+  "„Kopiuj / wklej” działa jak w PuTTY: kopiuje zaznaczenie, a bez zaznaczenia wkleja schowek. Menu otwiera wtedy Ctrl lub Alt + prawy przycisk. Gdy program (mc, vim, tmux) obsługuje mysz, kliknięcie trafia do niego – z Shift kopiuje lub wkleja.": "“Copy / paste” works like PuTTY: it copies the selection, or pastes the clipboard when nothing is selected. Ctrl or Alt + right click then opens the menu. When a program (mc, vim, tmux) uses the mouse, the click goes to it – with Shift it copies or pastes."
 }

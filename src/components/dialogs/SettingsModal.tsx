@@ -35,7 +35,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { locale, tn, useT } from '../../i18n';
 import { MAX_PIN_LEN, MIN_PIN_LEN } from '../../utils/pin';
 import { LanguageSegmented } from '../../i18n/LanguageSwitcher';
-import { LinuxRdpClientSetting, LinuxRenderingSetting, TerminalDarkToggle, ThemeSegmented } from '../../theme/ThemeSwitcher';
+import { LinuxRdpClientSetting, LinuxRenderingSetting, TerminalDarkToggle, TerminalRightClickSetting, ThemeSegmented } from '../../theme/ThemeSwitcher';
 
 interface Props {
   isOpen: boolean;
@@ -561,6 +561,7 @@ export const SettingsModal: React.FC<Props> = ({
                 <ThemeSegmented />
               </div>
               <TerminalDarkToggle />
+              <TerminalRightClickSetting />
               <LinuxRenderingSetting />
               <LinuxRdpClientSetting />
             </div>
