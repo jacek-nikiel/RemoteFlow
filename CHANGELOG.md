@@ -9,7 +9,7 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
-## Unreleased
+## 1.27.0 – right-click copy/paste in the SSH terminal, keyboard-interactive login
 
 ### Added
 - **SSH terminal: right mouse button copies or pastes** (optional, Settings → Colour theme → "Right mouse button in the SSH terminal", [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)): like PuTTY and mintty, a right click copies the selection, or pastes the clipboard when nothing is selected; Ctrl or Alt + right click opens the menu. When a program reads the mouse itself (mc, vim, tmux), the click goes to it – with Shift it copies or pastes. The context menu stays the default.

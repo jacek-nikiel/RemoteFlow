@@ -9,7 +9,7 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
-## Niewydane (trafi do kolejnej wersji)
+## 1.27.0 – kopiowanie i wklejanie prawym przyciskiem w terminalu SSH, logowanie keyboard-interactive
 
 ### Dodane
 - **Terminal SSH: prawy przycisk myszy kopiuje lub wkleja** (opcjonalnie, Ustawienia → Motyw kolorystyczny → „Prawy przycisk myszy w terminalu SSH”, [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)): jak w PuTTY i mintty prawy przycisk kopiuje zaznaczenie, a bez zaznaczenia wkleja schowek; Ctrl lub Alt + prawy przycisk otwiera menu. Gdy program sam obsługuje mysz (mc, vim, tmux), kliknięcie trafia do niego – z Shift kopiuje lub wkleja. Domyślnie zostaje menu kontekstowe.
