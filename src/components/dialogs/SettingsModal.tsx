@@ -561,7 +561,6 @@ export const SettingsModal: React.FC<Props> = ({
                 <ThemeSegmented />
               </div>
               <TerminalDarkToggle />
-              <TerminalRightClickSetting />
               <LinuxRenderingSetting />
               <LinuxRdpClientSetting />
             </div>
@@ -602,6 +601,7 @@ export const SettingsModal: React.FC<Props> = ({
                   className="w-28 shrink-0 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-right font-mono text-xs text-white focus:border-cyan-500 focus:outline-hidden"
                 />
               </label>
+              <TerminalRightClickSetting />
             </div>
 
             {/* Confirmations */}

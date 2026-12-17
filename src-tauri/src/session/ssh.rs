@@ -373,6 +373,18 @@ fn open_session(config: &SshConnectionConfig, host_key_first: Option<&str>, host
                 )
             );
         }
+        // The TCP connection was accepted but no SSH greeting came (e.g. a VPN adapter or a
+        // firewall/proxy took the connection, or the port is not SSH) – #12
+        // (Session(-13) after a clean close, Session(-43) after a reset – the message is the same)
+        if e.message().contains("getting banner") {
+            msg = format!(
+                "{msg}\n{}",
+                tr!(
+                    "Połączenie TCP zostało nawiązane, ale serwer nie przysłał powitania SSH i je zamknął. Sprawdź, czy pod tym portem działa SSH oraz czy połączenia nie przejmuje VPN, zapora lub serwer proxy.",
+                    "The TCP connection was opened, but the server sent no SSH greeting and closed it. Check that SSH runs on this port and that a VPN, firewall or proxy does not take over the connection."
+                )
+            );
+        }
         return Err(msg);
     }
     Ok(sess)
@@ -541,6 +553,38 @@ fn answer_prompts(answered: &mut bool, password: &str, echo: impl ExactSizeItera
         }
     })
     .collect()
+}
+
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+
+    /// A port that accepts the TCP connection and closes it without an SSH greeting (a VPN
+    /// adapter or proxy taking the connection) gets an explanation, not only "Session(-13)".
+    #[test]
+    fn closed_without_greeting_is_explained() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                drop(stream);
+            }
+        });
+        let config = SshConnectionConfig {
+            auth_type: "password".into(),
+            certificate: None,
+            host: "127.0.0.1".into(),
+            port,
+            username: "nobody".into(),
+            password: Some("x".into()),
+            private_key: None,
+            passphrase: None,
+            host_key_verifier: HostKeyVerifier(Arc::new(|_| Ok(HostTrust::Known))),
+            jump: None,
+        };
+        let err = ssh_connect_raw(&config).err().expect("must fail");
+        assert!(err.contains("SSH greeting") || err.contains("powitania SSH"), "{err}");
+    }
 }
 
 #[cfg(test)]

@@ -9,6 +9,14 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.27.1 – right-click option in SSH terminal settings, clearer "no SSH greeting" error
+
+### Changed
+- **SSH terminal: the "Right mouse button in the SSH terminal" option moved to Settings → SSH terminal** (it was under Colour theme, where it was hard to find – [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)).
+
+### Fixed
+- **SSH: a clear message when the server sends no SSH greeting** ("Failed getting banner", e.g. a VPN adapter, firewall or proxy takes the connection, or the port is not SSH – [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12)): the error now says that the TCP connection was opened but closed without an SSH greeting, and what to check.
+
 ## 1.27.0 – right-click copy/paste in the SSH terminal, keyboard-interactive login
 
 ### Added

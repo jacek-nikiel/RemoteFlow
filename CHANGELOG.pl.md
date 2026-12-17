@@ -9,6 +9,14 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.27.1 – opcja prawego przycisku w ustawieniach terminala SSH, czytelniejszy błąd „brak powitania SSH”
+
+### Zmienione
+- **Terminal SSH: opcja „Prawy przycisk myszy w terminalu SSH” przeniesiona do Ustawienia → Terminal SSH** (była w sekcji Motyw kolorystyczny, gdzie trudno ją było znaleźć – [#13](https://github.com/jacek-nikiel/RemoteFlow/issues/13)).
+
+### Poprawione
+- **SSH: czytelny komunikat, gdy serwer nie przysyła powitania SSH** („Failed getting banner”, np. połączenie przejmuje karta VPN, zapora lub proxy albo pod portem nie działa SSH – [#12](https://github.com/jacek-nikiel/RemoteFlow/issues/12)): błąd mówi teraz, że połączenie TCP zostało nawiązane, ale zamknięte bez powitania SSH, i co sprawdzić.
+
 ## 1.27.0 – kopiowanie i wklejanie prawym przyciskiem w terminalu SSH, logowanie keyboard-interactive
 
 ### Dodane

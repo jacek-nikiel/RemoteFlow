@@ -34,7 +34,7 @@ The application uses **Tauri 2 and Rust** for the native backend, **React 19 and
 - **Jump host (ProxyJump):** connect through another saved SSH connection (chains supported) – terminal, SFTP, tunnels and RDP connections.
 - FIDO2 / U2F security keys (YubiKey, `sk-ssh-ed25519`, `sk-ecdsa`): the key file directly (Windows Hello / WebAuthn, Linux USB with PIN) or through the OpenSSH agent.
 - Port forwarding: local, remote and dynamic (SOCKS5), with a tunnels list per tab (state, errors, open connections).
-- Copy/paste from the context menu and keyboard, middle-click paste of the terminal selection; optionally the right mouse button copies the selection or pastes (like PuTTY, Settings → Colour theme), Ctrl/Alt + right click then opens the menu.
+- Copy/paste from the context menu and keyboard, middle-click paste of the terminal selection; optionally the right mouse button copies the selection or pastes (like PuTTY, Settings → SSH terminal), Ctrl/Alt + right click then opens the menu.
 - Drop files or folders on the terminal (or paste copied files with Ctrl+V) to upload them to the shell's current folder; progress is shown on the Files (SFTP) button.
 - Ctrl+L, Ctrl+B, Ctrl+R and F5 go to the remote side in SSH and RDP sessions; Ctrl+Shift+L locks the vault and Ctrl+Shift+B toggles the sidebar everywhere.
 - Server host keys verified on first use (TOFU) – the password is sent only to a trusted server.

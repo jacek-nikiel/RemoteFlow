@@ -34,7 +34,7 @@ Aplikacja wykorzystuje **Tauri 2 i Rust** jako natywny backend, **React 19 i Typ
 - **Serwer pośredniczący (ProxyJump):** połączenie przez inne zapisane połączenie SSH (także łańcuchy) – terminal, SFTP, tunele i połączenia RDP.
 - Klucze bezpieczeństwa FIDO2 / U2F (YubiKey, `sk-ssh-ed25519`, `sk-ecdsa`): bezpośrednio z pliku klucza (Windows Hello / WebAuthn, Linux przez USB z PIN-em) albo przez agenta OpenSSH.
 - Przekierowanie portów: lokalne, zdalne i dynamiczne (SOCKS5), z listą tuneli w każdej zakładce (stan, błędy, otwarte połączenia).
-- Kopiowanie i wklejanie z menu kontekstowego i klawiatury, wklejanie zaznaczenia środkowym przyciskiem myszy; opcjonalnie prawy przycisk kopiuje zaznaczenie lub wkleja (jak w PuTTY, Ustawienia → Motyw kolorystyczny), a menu otwiera wtedy Ctrl/Alt + prawy przycisk.
+- Kopiowanie i wklejanie z menu kontekstowego i klawiatury, wklejanie zaznaczenia środkowym przyciskiem myszy; opcjonalnie prawy przycisk kopiuje zaznaczenie lub wkleja (jak w PuTTY, Ustawienia → Terminal SSH), a menu otwiera wtedy Ctrl/Alt + prawy przycisk.
 - Przeciągnięcie plików lub katalogów na terminal (albo wklejenie skopiowanych plików Ctrl+V) wysyła je do bieżącego katalogu powłoki; postęp widać na przycisku Pliki (SFTP).
 - Ctrl+L, Ctrl+B, Ctrl+R i F5 trafiają do zdalnego systemu w sesjach SSH i RDP; Ctrl+Shift+L blokuje sejf, a Ctrl+Shift+B pokazuje/ukrywa pasek boczny wszędzie.
 - Weryfikacja klucza serwera przy pierwszym połączeniu (TOFU) – hasło jest wysyłane tylko do zaufanego serwera.
