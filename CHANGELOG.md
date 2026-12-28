@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.27.2 – master key kept out of swap
+
+### Security
+- **The unlocked master key no longer ends up in swap / the page file** ([#15](https://github.com/jacek-nikiel/RemoteFlow/issues/15) – thanks for the report): while the vault is unlocked the key is held in a memory page of its own that the system is asked to keep in RAM (`mlock` on Linux, `VirtualLock` on Windows); on Linux that page is also left out of core dumps. The page is wiped before it is released (lock, lock to PIN, exit). Previously the key could be paged out to the disk, and wiping it in memory did not remove that copy – relevant mainly on an unencrypted disk with auto-lock turned off. When the system refuses the lock (memory lock limit) the vault works as before. Hibernation (the whole RAM written to disk) is not covered – full-disk encryption remains the recommendation.
+
 ## 1.27.1 – right-click option in SSH terminal settings, clearer "no SSH greeting" error
 
 ### Changed

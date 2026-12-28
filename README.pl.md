@@ -66,6 +66,7 @@ Aplikacja wykorzystuje **Tauri 2 i Rust** jako natywny backend, **React 19 i Typ
 - Format v3 szyfruje również nazwy i adresy połączeń, użytkowników, notatki, grupy oraz zaufane tożsamości serwerów. Publiczny nagłówek z ustawieniami odblokowania, interfejsu i kopii jest chroniony HMAC. Starszy sejf jest kopiowany i migrowany po poprawnym odblokowaniu; istniejące kopie zachowują swój format. Sejf v3 wymaga wersji aplikacji 1.6.1 lub nowszej.
 - Kontrola integralności całego pliku sejfu **HMAC-SHA256** – zmiany wprowadzone poza aplikacją są wykrywane.
 - Szybkie odblokowanie kodem PIN (klucz główny zabezpieczony PIN-em istnieje wyłącznie w pamięci).
+- Gdy sejf jest odblokowany, klucz główny leży w osobnej stronie pamięci, która nie trafia do pliku wymiany (`mlock` na Linuksie, `VirtualLock` na Windows), a na Linuksie także do zrzutów pamięci (core dump); przy blokadzie jest zamazywany.
 - Automatyczna blokada po bezczynności i po zablokowaniu systemu operacyjnego (Windows, Linux logind / ScreenSaver).
 - Niedokończona edycja połączenia zostaje zachowana podczas blokady i można ją zapisać po odblokowaniu PIN-em lub hasłem głównym.
 - Okresowe kopie zapasowe sejfu i przywracanie z Ustawień.

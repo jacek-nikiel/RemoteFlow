@@ -66,6 +66,7 @@ The application uses **Tauri 2 and Rust** for the native backend, **React 19 and
 - Format v3 also encrypts connection names, addresses, users, notes, groups and trusted server identities. The authenticated public header retains unlock, interface and backup settings. Older vaults are backed up and migrated after a successful unlock; existing backups keep their original format. Use version 1.6.1 or newer to open a v3 vault.
 - **HMAC-SHA256** integrity check of the whole vault file – modifications made outside the app are detected.
 - Quick unlock with a PIN (the master key wrapped by the PIN exists only in memory).
+- While the vault is unlocked the master key is held in a memory page of its own that is kept out of swap / the page file (`mlock` on Linux, `VirtualLock` on Windows) and left out of core dumps on Linux; it is wiped on lock.
 - Automatic lock after inactivity and when the operating system is locked (Windows, Linux logind / ScreenSaver).
 - Unfinished connection edits survive a lock and can be saved after unlocking with PIN or Master Password.
 - Periodic vault backups, restore from Settings.

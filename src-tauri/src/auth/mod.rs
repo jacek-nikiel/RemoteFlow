@@ -18,6 +18,7 @@ use std::sync::{Mutex, MutexGuard};
 use zeroize::Zeroizing;
 
 mod import_sources;
+mod locked_key;
 mod settings_cmds;
 mod transfer;
 mod vault_cmds;
@@ -48,7 +49,8 @@ struct PinWrap {
 }
 
 pub struct AuthManager {
-    pub master_key: Option<SecretKey>,
+    /// In a page of its own that is kept out of swap while unlocked (see locked_key.rs, #15)
+    master_key: Option<locked_key::LockedKey>,
     pub is_unlocked: bool,
     pub is_pin_locked: bool,
     pub failed_pin_attempts: u32,
@@ -79,7 +81,7 @@ impl AuthManager {
         if !self.is_unlocked {
             return Err(tr!("Sejf jest zablokowany", "The vault is locked").to_string());
         }
-        self.master_key.as_ref().ok_or_else(|| tr!("Sejf jest zablokowany", "The vault is locked").to_string())
+        self.master_key.as_deref().ok_or_else(|| tr!("Sejf jest zablokowany", "The vault is locked").to_string())
     }
 
     fn clear(&mut self) {
@@ -92,6 +94,10 @@ impl AuthManager {
 
     fn set_unlocked(&mut self, key: SecretKey) {
         self.last_activity = std::time::Instant::now();
+        let key = locked_key::LockedKey::new(key);
+        if !key.is_locked() {
+            eprintln!("[RemoteFlow] The system did not lock the master key page in RAM (memory lock limit) – it may be swapped out.");
+        }
         self.master_key = Some(key);
         self.is_unlocked = true;
         self.is_pin_locked = false;

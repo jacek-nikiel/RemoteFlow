@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.27.2 – klucz główny poza plikiem wymiany
+
+### Bezpieczeństwo
+- **Klucz główny odblokowanego sejfu nie trafia już do pliku wymiany (swap / pagefile)** ([#15](https://github.com/jacek-nikiel/RemoteFlow/issues/15) – dziękujemy za zgłoszenie): gdy sejf jest odblokowany, klucz leży w osobnej stronie pamięci, którą system ma trzymać w RAM (`mlock` na Linuksie, `VirtualLock` na Windows); na Linuksie ta strona jest też pomijana w zrzutach pamięci (core dump). Strona jest zamazywana przed zwolnieniem (blokada, blokada do PIN-u, zamknięcie). Dotąd klucz mógł zostać zapisany na dysk przy wymianie stron, a zamazanie go w pamięci nie usuwało tej kopii – ma to znaczenie głównie na niezaszyfrowanym dysku przy wyłączonej automatycznej blokadzie. Gdy system odmówi zablokowania strony (limit pamięci zablokowanej), sejf działa jak dotąd. Nie obejmuje to hibernacji (cały RAM zapisywany na dysk) – nadal zalecane jest szyfrowanie całego dysku.
+
 ## 1.27.1 – opcja prawego przycisku w ustawieniach terminala SSH, czytelniejszy błąd „brak powitania SSH”
 
 ### Zmienione
