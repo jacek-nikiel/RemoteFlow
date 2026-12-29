@@ -9,6 +9,11 @@ Wersja jest zapisana w trzech plikach, które muszą być zgodne (pilnuje tego t
 Każde wydanie ma sekcję dla tej samej wersji (`## X.Y.Z – …`) w tym pliku i w angielskim `CHANGELOG.md`; obie trafiają do opisu
 wydania, a okienko aktualizacji w programie pokazuje tę w języku interfejsu.
 
+## 1.27.3 – klucze rund AES zamazywane po użyciu
+
+### Bezpieczeństwo
+- **Klucze rund AES i klucz GHASH są zamazywane po użyciu** ([#15](https://github.com/jacek-nikiel/RemoteFlow/issues/15) – dziękujemy za uzupełnienie): włączone są funkcje `zeroize` bibliotek `aes` i `aes-gcm`, więc rozwinięty klucz każdego szyfru używanego przez sejf jest czyszczony przy zwolnieniu. Na x86 z AES-NI pierwsze dwa klucze rund to sam klucz główny, więc te krótkotrwałe kopie nie zostają już w zwolnionej pamięci. Bez nowych zależności.
+
 ## 1.27.2 – klucz główny poza plikiem wymiany
 
 ### Bezpieczeństwo

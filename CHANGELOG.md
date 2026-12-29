@@ -9,6 +9,11 @@ The version is kept in three files that must match (checked by the `version_test
 Each release has a section for the same version (`## X.Y.Z – …`) in this file and in `CHANGELOG.pl.md`; both go into the
 release notes, and the in-app update notice shows the one in the interface language.
 
+## 1.27.3 – AES round keys wiped after use
+
+### Security
+- **AES round keys and the GHASH key are wiped after use** ([#15](https://github.com/jacek-nikiel/RemoteFlow/issues/15) – thanks for the follow-up): the `zeroize` features of the `aes` and `aes-gcm` crates are switched on, so the expanded key of every cipher used for the vault is cleared when it is dropped. On x86 with AES-NI the first two round keys are the master key itself, so these short-lived copies no longer stay behind in freed memory. No new dependency.
+
 ## 1.27.2 – master key kept out of swap
 
 ### Security

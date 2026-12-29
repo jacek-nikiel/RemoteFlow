@@ -1,6 +1,6 @@
 [package]
 name = "remoteflow"
-version = "1.27.2"
+version = "1.27.3"
 description = "Cross-platform SSH, SFTP and RDP connection manager with an encrypted vault"
 authors = ["Jacek Nikiel"]
 license = "MIT"
@@ -27,7 +27,10 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 argon2 = "0.5"
-aes-gcm = "0.10"
+# "zeroize": the AES round keys (on x86 with AES-NI the first two are the key itself) and the
+# GHASH key are wiped when a cipher is dropped (#15) – the features only switch on code in
+# crates that are already used, no new dependency
+aes-gcm = { version = "0.10", features = ["zeroize"] }
 rand = "0.8"
 zeroize = { version = "1.8", features = ["derive", "zeroize_derive"] }
 base64 = "0.22"
@@ -50,7 +53,7 @@ native-tls = "0.2"
 tokio-native-tls = "0.3"
 sha2 = "0.10"
 # mRemoteNG import (decrypting confCons.xml passwords)
-aes = "0.8"
+aes = { version = "0.8", features = ["zeroize"] }
 cbc = { version = "0.1", features = ["alloc"] }
 md-5 = "0.10"
 sha1 = "0.10"
